@@ -24,3 +24,20 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - run: npx playwright install --with-deps chromium
       - run: npm run check
+
+  # The engine of Safari, and the CLI on the system most people run it on.
+  mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: brew install ffmpeg
+      - run: npx playwright install webkit
+      - run: npm test
+      - run: npm run test:browser
+        env:
+          BROWSER: webkit
