@@ -79,7 +79,7 @@ export function createPlayer(options: PlayerOptions = {}): Player {
   /* Page */
 
   function start() {
-    if (destroyed) throw new Error('praxiloop: this player was destroyed')
+    if (destroyed) throw new Error('praxi: this player was destroyed')
     if (page) return
     page = new AbortController()
     const {signal} = page
@@ -444,7 +444,7 @@ export function createPlayer(options: PlayerOptions = {}): Player {
         return slot.playing || !!hd.shown(slot)
       },
       place({visibility, distance = 0, width: placed}) {
-        if (slot.element) throw new Error('praxiloop: a tile with an element places itself')
+        if (slot.element) throw new Error('praxi: a tile with an element places itself')
         if (visibility !== slot.visibility) replan()
         slot.visibility = visibility
         slot.distance = distance

@@ -1,8 +1,8 @@
-# praxiloop
+# praxi
 
 **Many video loops on one page, all smooth.**
 
-A page full of videos stutters, eats bandwidth, and breaks on phones. praxiloop decides what to load, what to play and when to switch to HD, so a grid of loops feels light on any connection. Your files stay plain MP4s on any host: no streaming service, no dependency, no imposed design.
+A page full of videos stutters, eats bandwidth, and breaks on phones. praxi decides what to load, what to play and when to switch to HD, so a grid of loops feels light on any connection. Your files stay plain MP4s on any host: no streaming service, no dependency, no imposed design.
 
 > **Status: in development.** Not on npm yet. The player, its Vue, Nuxt, React and HTML entries and the CLI below work; it has not been checked on a real iPhone yet.
 
@@ -16,7 +16,7 @@ A page full of videos stutters, eats bandwidth, and breaks on phones. praxiloop 
 ## Quick start
 
 ```ts
-import {createPlayer} from 'praxiloop'
+import {createPlayer} from 'praxi'
 
 const player = createPlayer()
 
@@ -47,7 +47,7 @@ Same player, same options. The components render the still on the server, bring 
 ```ts
 // nuxt.config.ts
 export default defineNuxtConfig({
-  modules: ['praxiloop/nuxt'],
+  modules: ['praxi/nuxt'],
   videoLoops: {maxPlaying: {coarse: 4}},
 })
 ```
@@ -68,18 +68,18 @@ const {sound, setSound, focus} = useVideoLoops()
 ### Vue
 
 ```ts
-import {createVideoLoops} from 'praxiloop/vue'
+import {createVideoLoops} from 'praxi/vue'
 
 createApp(App).use(createVideoLoops({maxPlaying: {coarse: 4}})).mount('#app')
 ```
 
-Then import `VideoLoop` and `useVideoLoops` from `praxiloop/vue`, and use them as above.
+Then import `VideoLoop` and `useVideoLoops` from `praxi/vue`, and use them as above.
 
 ### React and Next.js
 
 ```tsx
 // app/layout.tsx
-import {VideoLoopsProvider} from 'praxiloop/react'
+import {VideoLoopsProvider} from 'praxi/react'
 
 export default function Layout({children}: {children: React.ReactNode}) {
   return (
@@ -94,7 +94,7 @@ export default function Layout({children}: {children: React.ReactNode}) {
 
 ```tsx
 'use client'
-import {type Clip, useVideoLoops, VideoLoop} from 'praxiloop/react'
+import {type Clip, useVideoLoops, VideoLoop} from 'praxi/react'
 
 export function Grid({clips}: {clips: Clip[]}) {
   const {sound, setSound, focus} = useVideoLoops()
@@ -114,7 +114,7 @@ export function Grid({clips}: {clips: Clip[]}) {
 ### HTML
 
 ```html
-<script type="module" src="https://esm.sh/praxiloop/element"></script>
+<script type="module" src="https://esm.sh/praxi/element"></script>
 
 <video-loop src-360="a-360.mp4" src-720="a-720.mp4" poster="a.webp" audio="a.m4a"></video-loop>
 ```
@@ -124,14 +124,14 @@ export function Grid({clips}: {clips: Clip[]}) {
 ### Sanity
 
 ```ts
-import {CLIP, sanityPoster} from 'praxiloop/sanity'
+import {CLIP, sanityPoster} from 'praxi/sanity'
 
 const QUERY = defineQuery(`*[_type == 'series'][0]{'clips': medias[].video{${CLIP}}}`)
 
 createPlayer({posterUrl: sanityPoster})
 ```
 
-For the fields of [sanity-plugin-praxiloop](https://github.com/brun-network/sanity-plugin-praxiloop). `CLIP` is a plain string: your site does not install the plugin.
+For the fields of [sanity-plugin-praxi](https://github.com/brun-network/sanity-plugin-praxi). `CLIP` is a plain string: your site does not install the plugin.
 
 ### Components
 
@@ -154,7 +154,7 @@ For the fields of [sanity-plugin-praxiloop](https://github.com/brun-network/sani
 ### Make them with one command
 
 ```sh
-npx praxiloop encode ./videos --out public/clips --ratio 4:5
+npx praxi encode ./videos --out public/clips --ratio 4:5
 ```
 
 For each video of the folder, it writes three silent MP4s, the stills and the sound, then lists them all in `public/clips/clips.json`, ready for `player.add`.
@@ -181,7 +181,7 @@ The encoding is done by [ffmpeg](https://ffmpeg.org). There are two ways to have
 
 Both follow the same recipe, at the same quality. Without the option, the command takes the one of your computer, then the one of the package.
 
-The package is optional: installing praxiloop never downloads it. It gets ffmpeg from GitHub in an install script, which pnpm blocks until you run `pnpm approve-builds`. It has its own licence (GPL); praxiloop runs it as a separate program and does not include it.
+The package is optional: installing praxi never downloads it. It gets ffmpeg from GitHub in an install script, which pnpm blocks until you run `pnpm approve-builds`. It has its own licence (GPL); praxi runs it as a separate program and does not include it.
 
 #### Options
 
@@ -201,7 +201,7 @@ Sound is brought to one loudness. Metadata is removed, the position of the phone
 
 ### Serve them
 
-Files are read with `fetch`, so another domain must send CORS headers. H.264 in MP4 plays everywhere. [sanity-plugin-praxiloop](https://github.com/brun-network/sanity-plugin-praxiloop) will make all of these from one video dropped in Sanity Studio.
+Files are read with `fetch`, so another domain must send CORS headers. H.264 in MP4 plays everywhere. [sanity-plugin-praxi](https://github.com/brun-network/sanity-plugin-praxi) makes all of these from one video dropped in Sanity Studio.
 
 ## Guide
 

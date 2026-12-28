@@ -13,8 +13,8 @@ const skip = spawnSync('ffmpeg', ['-version']).error ? 'ffmpeg is not installed'
 let folder
 const source = (name, args) =>
   exec('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=480x270:rate=25', ...args, join(folder, 'in', name)])
-const praxiloop = (...args) => praxiloopWith({}, ...args)
-const praxiloopWith = (env, ...args) =>
+const praxi = (...args) => praxiWith({}, ...args)
+const praxiWith = (env, ...args) =>
   exec(process.execPath, ['--experimental-strip-types', '--no-warnings', BIN, ...args], {
     cwd: folder,
     env: {...process.env, ...env},
@@ -28,7 +28,7 @@ const clips = async (file = 'out/clips.json') => JSON.parse(await readFile(join(
 
 before(async () => {
   if (skip) return
-  folder = await mkdtemp(join(tmpdir(), 'praxiloop-'))
+  folder = await mkdtemp(join(tmpdir(), 'praxi-'))
   await exec('mkdir', [join(folder, 'in')])
   const sine = ['-f', 'lavfi', '-i', 'sine=440:duration=3']
   const tags = ['-metadata', 'location=+48.85+002.35/', '-movflags', 'use_metadata_tags']
@@ -44,7 +44,7 @@ after(() => folder && rm(folder, {recursive: true, force: true}))
 
 test('makes the files of every video in a folder', {skip}, async () => {
   const args = ['encode', 'in', '--out', 'out', '--widths', '96,160', '--ratio', '4:5']
-  const {code, output} = await praxiloop(...args)
+  const {code, output} = await praxi(...args)
   assert.equal(code, 1, 'one of the videos is broken')
   assert.match(output, /✗ broken\.mp4/)
   assert.match(output, /2 of 3 encoded/)
@@ -99,10 +99,10 @@ test('works without ffmpeg on the computer, with the npm package', {skip}, async
   const args = ['encode', 'in/2 Été.mp4', '--widths', '96', '--posters', '0']
   const none = {PATH: folder}
   const [system, npm, found, missing] = await Promise.all([
-    praxiloop(...args, '--out', 'system', '--ffmpeg', 'system'),
-    praxiloopWith(none, ...args, '--out', 'npm', '--ffmpeg', 'npm'),
-    praxiloopWith(none, ...args, '--out', 'found'),
-    praxiloopWith(none, ...args, '--out', 'missing', '--ffmpeg', 'system'),
+    praxi(...args, '--out', 'system', '--ffmpeg', 'system'),
+    praxiWith(none, ...args, '--out', 'npm', '--ffmpeg', 'npm'),
+    praxiWith(none, ...args, '--out', 'found'),
+    praxiWith(none, ...args, '--out', 'missing', '--ffmpeg', 'system'),
   ])
   assert.deepEqual([system.code, npm.code, found.code, missing.code], [0, 0, 0, 1], npm.output)
   assert.match(missing.output, /No ffmpeg found\. To use --ffmpeg system/)
@@ -112,7 +112,7 @@ test('works without ffmpeg on the computer, with the npm package', {skip}, async
 
 test('a later run adds to the list, and replaces a clip done again', {skip}, async () => {
   const args = ['--out', 'out', '--widths', '64', '--base', 'https://cdn.test']
-  const {code} = await praxiloop('encode', 'in/10 mute.mp4', ...args)
+  const {code} = await praxi('encode', 'in/10 mute.mp4', ...args)
   assert.equal(code, 0)
   const list = await clips()
   assert.deepEqual(list.map(({id}) => id), ['2-ete', '10-mute'])
@@ -122,7 +122,7 @@ test('a later run adds to the list, and replaces a clip done again', {skip}, asy
 test('never writes over a clips.json it did not make', {skip}, async () => {
   await exec('mkdir', [join(folder, 'other')])
   await writeFile(join(folder, 'other/clips.json'), '{"mine": true}')
-  const {code, output} = await praxiloop('encode', 'in/10 mute.mp4', '--out', 'other')
+  const {code, output} = await praxi('encode', 'in/10 mute.mp4', '--out', 'other')
   assert.equal(code, 1)
   assert.match(output, /not a list of clips/)
   assert.equal(await readFile(join(folder, 'other/clips.json'), 'utf8'), '{"mine": true}')

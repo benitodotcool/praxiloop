@@ -55,7 +55,7 @@ export function VideoLoopsProvider({children, ...options}: VideoLoopsProviderPro
 
 function useStore() {
   const store = useContext(Context)
-  if (!store) throw new Error('praxiloop: wrap the page in <VideoLoopsProvider>')
+  if (!store) throw new Error('praxi: wrap the page in <VideoLoopsProvider>')
   return store
 }
 
