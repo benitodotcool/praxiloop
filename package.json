@@ -68,7 +68,7 @@
     "build": "rm -rf dist && tsc",
     "demo": "npm run build && node demo/serve.js",
     "test": "node --test \"test/*.test.js\" \"test/cli/*.test.js\"",
-    "test:browser": "npm run build && node --test \"test/browser/*.test.js\"",
+    "test:browser": "npm run build && node --test --test-concurrency=1 \"test/browser/*.test.js\"",
     "check": "tsc --noEmit && npm test && npm run test:browser && publint --strict && attw --pack --profile esm-only",
     "prepack": "npm run build"
   },
