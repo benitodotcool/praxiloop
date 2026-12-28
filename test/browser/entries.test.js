@@ -21,7 +21,8 @@ after(async () => {
 })
 afterEach(async () => {
   await page.context().close()
-  assert.deepEqual(errors.splice(0), [])
+  // WebKit logs the video files it was still reading when the player frees them.
+  assert.deepEqual(errors.splice(0).filter((error) => !error.includes('WebKitBlobResource')), [])
 })
 
 const HELPERS = `
@@ -61,6 +62,7 @@ async function behaves() {
   await until(() => loops.playing() === 2)
   await until(() => document.querySelector('img').src.endsWith('/media/0.jpg?4'))
   assert.equal(await page.evaluate(() => document.querySelectorAll('.tile').length), 2)
+  assert.deepEqual(errors, [], 'nothing is logged while the player runs')
   await page.evaluate(() => loops.unmount())
   assert.equal(await page.evaluate(() => document.querySelectorAll('video[src]').length), 0)
 }
