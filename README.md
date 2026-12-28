@@ -2,7 +2,7 @@
 
 Plays many short looping videos at once, smoothly. You give it clips and boxes; it decides what to load, what to play, and when to switch to HD. No dependency, no styles, any framework.
 
-> **Status: in development.** Not on npm yet. The core below works; the Vue, Nuxt, React and HTML entries come next.
+> **Status: in development.** Not on npm yet. The core and the CLI below work; the Vue, Nuxt, React and HTML entries come next.
 
 - **Loads in the right order**: stills on screen, then videos on screen from the centre out, then what is about to come in.
 - **Plays only what it can**: a cap on the videos playing and on the decoders held, lowered while the page drops frames.
@@ -43,6 +43,38 @@ Give the elements a size. The player adds an `img` and a `video` that fill them,
 | `sources` | The same video in several widths, **without sound**. The widest is kept for the focused tile. One source works too, without HD. |
 | `posters` | Stills taken from the video. A tile can start at any of their `time`s; put a key frame there. |
 | `audio` | The sound alone, **exactly as long as the video**. Optional. |
+
+### Make them with one command
+
+```sh
+npx praxiloop encode ./videos --out public/clips --ratio 4:5
+```
+
+For each video of the folder, it writes three silent MP4s, the stills and the sound, then lists them all in `public/clips/clips.json`, ready for `player.add`. It uses the [ffmpeg](https://ffmpeg.org) installed on your computer (`brew install ffmpeg` on a Mac).
+
+```
+public/clips/
+  clips.json
+  market/
+    360.mp4  540.mp4  720.mp4
+    poster-0.webp  poster-2.webp  poster-4.webp
+    audio.m4a
+```
+
+| Option | Default | |
+| --- | --- | --- |
+| `--out` | `clips` | Where the files go. A later run adds to the list, and replaces a clip done again |
+| `--base` | `/` and the name of `--out` | Put before every URL of `clips.json`: your CDN, for instance |
+| `--widths` | `360,540,720` | Widths of the video. A small source is never scaled up |
+| `--ratio` | no crop | Crops around the centre, such as `4:5` |
+| `--posters` | `0,2,4` | Seconds of the stills. Each gets a key frame |
+| `--fps` | `30` | Frames per second |
+| `--no-audio` | | Leaves the sound out |
+| `--jobs` | half the processors | Videos encoded at once |
+
+Sound is brought to one loudness. Metadata is removed, the position of the phone included. HDR is converted to standard colours when your ffmpeg has the `zscale` filter.
+
+### Serve them
 
 Files are read with `fetch`, so another domain must send CORS headers. H.264 in MP4 plays everywhere. [sanity-plugin-praxiloop](https://github.com/benitodotcool/sanity-plugin-praxiloop) will make all of these from one video dropped in Sanity Studio.
 

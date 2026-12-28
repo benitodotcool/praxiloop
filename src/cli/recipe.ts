@@ -1,0 +1,168 @@
+/** The rules of an encode, as pure functions: sizes, bitrates and the arguments of ffmpeg. */
+
+export interface Settings {
+  widths: number[]
+  /** Width over height of the centred crop, or null to keep the whole picture. */
+  ratio: number | null
+  fps: number
+  /** Seconds of the stills. A key frame is forced on each, so a tile starts on the still it shows. */
+  posters: number[]
+  audio: boolean
+}
+
+/** What ffprobe says of a source. */
+export interface Probe {
+  /** As displayed: rotated, with square pixels. */
+  width: number
+  height: number
+  squarePixels: boolean
+  duration: number
+  hasAudio: boolean
+  hdr: boolean
+  /** Standard definition colours, to convert to the HD ones every rendition is tagged with. */
+  bt601: boolean
+}
+
+export interface Size {
+  width: number
+  height: number
+}
+
+const KEYFRAME_S = 2
+const SAMPLE_RATE = 48_000
+/** Bits per second and per pixel of the picture: about 600 kb/s at 360x450, 2.4 Mb/s at 720x900. */
+const BITS_PER_PIXEL = 3.7
+/** Quality of the widest rendition, seen large, and of the others. */
+const CRF = {widest: 24, tile: 27}
+
+const even = (value: number) => Math.max(2, Math.round(value / 2) * 2)
+const evenFloor = (value: number) => Math.max(2, Math.floor(value / 2) * 2)
+
+/** The centred part of the picture that has the asked ratio. */
+export function cropOf({width, height}: Size, ratio: number | null): Size {
+  if (!ratio) return {width: evenFloor(width), height: evenFloor(height)}
+  return width / height > ratio
+    ? {width: evenFloor(height * ratio), height: evenFloor(height)}
+    : {width: evenFloor(width), height: evenFloor(width / ratio)}
+}
+
+/** The size of each rendition, narrowest first. A source is never scaled up. */
+export function renditionsOf(crop: Size, widths: number[]): Size[] {
+  const unique = new Set(widths.map((width) => even(Math.min(width, crop.width))))
+  return [...unique]
+    .sort((a, b) => a - b)
+    .map((width) => ({width, height: even((width * crop.height) / crop.width)}))
+}
+
+export const bitrateOf = ({width, height}: Size) =>
+  `${Math.max(1, Math.round((width * height * BITS_PER_PIXEL) / 100_000)) * 100}k`
+
+/** The poster times that exist in the clip: always one. */
+export function posterTimes(times: number[], duration: number, fps: number): number[] {
+  const inside = [...new Set(times)].filter((time) => time <= duration - 1 / fps).sort((a, b) => a - b)
+  return inside.length ? inside : [0]
+}
+
+const BT709 = 'colorspace=bt709:color_primaries=bt709:color_trc=bt709'
+const TONE_MAP =
+  'zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p'
+
+export function videoArgs(
+  source: string,
+  target: string,
+  {probe, settings, crop, size, widest, toneMap, times}: {
+    probe: Probe
+    settings: Settings
+    crop: Size
+    size: Size
+    widest: boolean
+    toneMap: boolean
+    times: number[]
+  },
+): string[] {
+  const colours = probe.bt601 ? ':in_color_matrix=bt601:out_color_matrix=bt709' : ''
+  const filters = [
+    ...(probe.squarePixels ? [] : [`scale=${probe.width}:${probe.height}`, 'setsar=1']),
+    `crop=${crop.width}:${crop.height}`,
+    `fps=${settings.fps}`,
+    `scale=${size.width}:${size.height}:flags=lanczos${colours}`,
+    ...(toneMap ? [TONE_MAP] : []),
+    'format=yuv420p',
+    `setparams=${BT709}`,
+  ]
+  const rate = bitrateOf(size)
+  return [
+    ...['-i', source, '-map', '0:V:0', '-an', '-vf', filters.join(',')],
+    // The source's metadata can hold the position of the phone.
+    ...['-map_metadata', '-1', '-map_chapters', '-1'],
+    ...['-c:v', 'libx264', '-preset', 'slow', '-profile:v', 'high'],
+    ...['-crf', String(widest ? CRF.widest : CRF.tile), '-maxrate', rate, '-bufsize', rate],
+    ...['-g', String(Math.round(settings.fps * KEYFRAME_S)), '-force_key_frames', times.join(',')],
+    ...['-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709'],
+    ...['-movflags', '+faststart', target],
+  ]
+}
+
+export type StillFormat = 'webp' | 'cwebp' | 'jpg'
+
+/**
+ * A still of a rendition. The RGB frame is untagged on purpose: a colour tag would be applied a second time by the
+ * image encoder, and leave the still brighter than the video.
+ */
+export function stillArgs(video: string, target: string, time: number, format: StillFormat): string[] {
+  const untagged = 'setparams=color_trc=unknown:color_primaries=unknown:colorspace=unknown'
+  const encoder = {
+    webp: ['-c:v', 'libwebp', '-quality', '62', '-compression_level', '6'],
+    cwebp: ['-c:v', 'png'],
+    jpg: ['-c:v', 'mjpeg', '-q:v', '5'],
+  }[format]
+  const pixels = {webp: 'bgra', cwebp: 'rgb24', jpg: 'rgb24'}[format]
+  const last = format === 'jpg' ? ',format=yuvj420p' : ''
+  return [
+    ...['-ss', String(time), '-i', video, '-frames:v', '1', '-update', '1'],
+    ...['-vf', `format=${pixels},${untagged}${last}`, ...encoder, target],
+  ]
+}
+
+/**
+ * The sound, brought to one loudness and cut to the length of the video. The cut counts samples, not seconds:
+ * loudnorm shifts its timestamps, so a cut by time comes out short.
+ */
+export function audioArgs(source: string, target: string, duration: number): string[] {
+  const samples = Math.round(duration * SAMPLE_RATE)
+  const filters = [
+    'loudnorm=I=-16:TP=-1.5:LRA=11',
+    `aresample=${SAMPLE_RATE}`,
+    'asetpts=N/SR/TB',
+    'apad',
+    `atrim=end_sample=${samples}`,
+  ]
+  return [
+    ...['-i', source, '-map', '0:a:0', '-vn', '-af', filters.join(',')],
+    ...['-map_metadata', '-1', '-map_chapters', '-1'],
+    ...['-c:a', 'aac', '-b:a', '160k', '-ac', '2', '-movflags', '+faststart', target],
+  ]
+}
+
+/** A file name as an id safe in a URL. */
+export function idOf(name: string): string {
+  const slug = name
+    .normalize('NFKD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+  return slug || 'clip'
+}
+
+/** One id per name, in order: a second `beach` becomes `beach-2`. */
+export function uniqueIds(names: string[]): string[] {
+  const taken = new Set<string>()
+  return names.map((name) => {
+    const id = idOf(name)
+    let free = id
+    for (let n = 2; taken.has(free); n++) free = `${id}-${n}`
+    taken.add(free)
+    return free
+  })
+}
