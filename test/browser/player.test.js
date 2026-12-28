@@ -139,6 +139,14 @@ test('hands the focused tile over to HD in step, then back', async () => {
   await page.evaluate(watchClock)
   await page.evaluate(() => player.focus(tile))
   await until(() => tile.frame?.width === 320)
+  const [own, copy] = await page.evaluate(() =>
+    [...element.querySelectorAll('video')].map((video) => {
+      const {x, y, width, height} = video.getBoundingClientRect()
+      const {objectFit, objectPosition} = getComputedStyle(video)
+      return {x, y, width, height, objectFit, objectPosition}
+    }),
+  )
+  assert.deepEqual(copy, own, 'HD is framed as the tile')
   await wait(300)
   await page.evaluate(() => player.focus(null))
   await until(() => tile.frame?.width === 128 && document.querySelectorAll('video').length === 1)
