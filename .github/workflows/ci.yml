@@ -39,7 +39,8 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: brew install ffmpeg
+      # Homebrew compiles ffmpeg on an Intel Mac: the one of the npm package plays the computer's.
+      - run: echo "$PWD/node_modules/ffmpeg-ffprobe-static" >> "$GITHUB_PATH"
       - run: npx playwright install webkit
       - run: npm test
       - run: npm run test:browser
