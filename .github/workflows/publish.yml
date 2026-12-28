@@ -18,6 +18,7 @@ jobs:
           node-version: 24
           registry-url: https://registry.npmjs.org
       - run: npm ci
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - run: npx playwright install --with-deps chromium
       - run: npm run check
       # Trusted publishing: npm authenticates this workflow through OIDC and adds provenance, no token stored.

@@ -7,3 +7,4 @@ All notable changes to this project are documented here. The format follows [Kee
 ### Added
 
 - `createPlayer`: download order, play and decoder caps, memory budget, HD on the focused tile, synced sound, for DOM elements or for a canvas.
+- `praxiloop encode`: makes the MP4s, stills and sound of a folder of videos with the ffmpeg of the computer, and lists them in a `clips.json`.

@@ -1,0 +1,82 @@
+import assert from 'node:assert/strict'
+import {test} from 'node:test'
+
+import {readProbe} from '../../src/cli/ffmpeg.ts'
+import {readCommand, UsageError} from '../../src/cli/options.ts'
+import {bitrateOf, cropOf, idOf, posterTimes, renditionsOf, uniqueIds} from '../../src/cli/recipe.ts'
+
+test('crops around the ratio, on even sizes', () => {
+  assert.deepEqual(cropOf({width: 1920, height: 1080}, 4 / 5), {width: 864, height: 1080})
+  assert.deepEqual(cropOf({width: 720, height: 1280}, 4 / 5), {width: 720, height: 900})
+  assert.deepEqual(cropOf({width: 1921, height: 1081}, null), {width: 1920, height: 1080})
+})
+
+test('never scales a video up', () => {
+  const widths = [720, 360, 540]
+  assert.deepEqual(
+    renditionsOf({width: 720, height: 900}, widths).map(({width, height}) => [width, height]),
+    [
+      [360, 450],
+      [540, 676],
+      [720, 900],
+    ],
+  )
+  assert.deepEqual(
+    renditionsOf({width: 400, height: 500}, widths).map(({width}) => width),
+    [360, 400],
+  )
+})
+
+test('the bitrate follows the size', () => {
+  assert.equal(bitrateOf({width: 360, height: 450}), '600k')
+  assert.equal(bitrateOf({width: 720, height: 900}), '2400k')
+  assert.equal(bitrateOf({width: 64, height: 80}), '100k')
+})
+
+test('stills past the end are left out', () => {
+  assert.deepEqual(posterTimes([4, 0, 2], 3, 30), [0, 2])
+  assert.deepEqual(posterTimes([2], 1, 30), [0])
+  assert.deepEqual(posterTimes([0, 2], 2, 30), [0])
+})
+
+test('file names become ids', () => {
+  assert.equal(idOf('Été à Naples (1)'), 'ete-a-naples-1')
+  assert.equal(idOf('日本'), 'clip')
+  assert.deepEqual(uniqueIds(['beach', 'Beach', 'beach-2']), ['beach', 'beach-2', 'beach-2-2'])
+})
+
+const read = (line) => readCommand(line.split(' '))
+
+test('reads the command', () => {
+  const command = read('encode a.mp4 b --out public/videos --ratio 4:5 --widths 200,400 --no-audio --jobs 3')
+  assert.deepEqual(command.inputs, ['a.mp4', 'b'])
+  assert.equal(command.base, '/videos')
+  assert.equal(command.jobs, 3)
+  assert.deepEqual(command.settings, {widths: [200, 400], ratio: 0.8, fps: 30, posters: [0, 2, 4], audio: false})
+  assert.equal(read('encode a --base https://cdn.test/v/').base, 'https://cdn.test/v')
+  assert.equal(read('--help'), null)
+})
+
+test('refuses a command it cannot read', () => {
+  for (const line of [
+    'encode',
+    'decode a',
+    'encode a --ratio big',
+    'encode a --widths 360,x',
+    'encode a --widths 360,,720',
+    'encode a --fps 0',
+    'encode a --size 3',
+  ])
+    assert.throws(() => read(line), UsageError, line)
+})
+
+test('reads a video as it is displayed', () => {
+  const probe = (video, others = []) => readProbe(JSON.stringify({streams: [video, ...others], format: {duration: '3'}}))
+  const base = {codec_type: 'video', width: 1920, height: 1080}
+  assert.deepEqual(probe({...base, side_data_list: [{rotation: -90}]}).width, 1080)
+  assert.equal(probe({...base, width: 1440, sample_aspect_ratio: '4:3'}).width, 1920)
+  assert.equal(probe({...base, color_transfer: 'arib-std-b67'}).hdr, true)
+  assert.equal(probe(base, [{codec_type: 'audio'}]).hasAudio, true)
+  assert.throws(() => probe({codec_type: 'audio'}), /no video/)
+  assert.throws(() => probe({...base, disposition: {attached_pic: 1}}), /no video/)
+})

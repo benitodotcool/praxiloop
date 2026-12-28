@@ -53,3 +53,21 @@ Each of these is worked around in the code. Most were measured on an iPhone; che
 - Safari plays a blob only if it is typed as a video.
 - WebKit can present a first frame at 300x150. A tile shows its video from the second real frame on.
 - A video element keeps its decoder until garbage collection, unless its source is removed and `load()` called.
+
+## The CLI
+
+`src/cli/` never ships to the browser: the player does not import it.
+
+| File | Role |
+| --- | --- |
+| `bin.ts` | The command |
+| `options.ts` | Reads and checks the arguments |
+| `recipe.ts` | The rules, as pure functions: crop, sizes, bitrates, the arguments of ffmpeg |
+| `ffmpeg.ts` | Runs ffmpeg and ffprobe, and finds what this build can do |
+| `encode.ts` | One video after another, then `clips.json` |
+
+Three details matter to the player:
+
+- A key frame is forced on every poster time, so a tile starts there at once.
+- Stills come from a rendition, not from the source, and are written untagged: the still and the video look the same.
+- The sound is cut by counting samples. `loudnorm` shifts its timestamps, so a cut by time comes out short, and the loop drifts.

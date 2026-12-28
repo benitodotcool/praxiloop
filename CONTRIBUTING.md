@@ -4,12 +4,12 @@ Thanks for helping. Issues and pull requests are welcome, in English.
 
 ## Setup
 
-Node 22 or later.
+Node 22 or later, and ffmpeg for the tests of the CLI.
 
 ```sh
 npm install
 npx playwright install chromium   # once
-npm test               # rules, in Node
+npm test               # rules and CLI, in Node
 npm run test:browser   # the player, in Chromium
 npm run demo           # a page to try it
 npm run check          # everything, plus the package lint
