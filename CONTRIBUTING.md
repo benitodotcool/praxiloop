@@ -28,6 +28,10 @@ Read [docs/architecture.md](./docs/architecture.md) first.
 
 Conventional commits: `type(scope): what changed`, imperative, lowercase, no period. Types: feat, fix, refactor, docs, test, chore, ci.
 
+## Merging
+
+Every change goes through a pull request, and is merged once CI is green. No review is required: what must not break has a test.
+
 ## Releases
 
 Maintainers only. Versions follow [Semantic Versioning](https://semver.org). While in `0.x`, breaking changes bump the minor.
