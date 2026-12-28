@@ -11,6 +11,6 @@ try {
   else process.exitCode = (await encode(command, console.log)) ? 1 : 0
 } catch (error) {
   console.error(error instanceof Error ? error.message : error)
-  if (error instanceof UsageError) console.error('\nSee praxiloop --help')
+  if (error instanceof UsageError) console.error('\nSee praxi --help')
   process.exitCode = 1
 }

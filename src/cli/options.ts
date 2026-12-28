@@ -4,9 +4,9 @@ import {parseArgs} from 'node:util'
 
 import type {Settings} from './recipe.ts'
 
-export const HELP = `praxiloop encode <videos or folders...> [options]
+export const HELP = `praxi encode <videos or folders...> [options]
 
-Makes the files praxiloop plays: silent MP4s, stills, the sound, and a clips.json that lists them.
+Makes the files praxi plays: silent MP4s, stills, the sound, and a clips.json that lists them.
 Needs ffmpeg: the one of this computer, or the one of the npm package ffmpeg-ffprobe-static.
 
   --out <folder>       Where the files go                         (default: clips)

@@ -24,7 +24,7 @@ interface Context {
 }
 
 // Global: a bundler can load this file twice, and both copies must meet.
-const KEY: InjectionKey<Context> = Symbol.for('praxiloop')
+const KEY: InjectionKey<Context> = Symbol.for('praxi')
 
 /** Vue plugin: gives the app its player. `app.use(createVideoLoops(options))` */
 export function createVideoLoops(options: PlayerOptions = {}): Plugin {
@@ -41,7 +41,7 @@ export function createVideoLoops(options: PlayerOptions = {}): Plugin {
 
 function useContext() {
   const context = inject(KEY, null)
-  if (!context) throw new Error('praxiloop: call app.use(createVideoLoops()) first')
+  if (!context) throw new Error('praxi: call app.use(createVideoLoops()) first')
   return context
 }
 
