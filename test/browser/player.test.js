@@ -100,6 +100,31 @@ test('starts on the poster it shows', async () => {
   assert.ok(server.requests.includes('2.jpg?0') && !server.requests.includes('0.jpg?0'))
 })
 
+/** Notes the clock of what the tile shows, once per frame. */
+function watchClock() {
+  window.times = []
+  const watch = () => {
+    const {source} = tile.frame ?? {}
+    if (source?.currentTime !== undefined) times.push([performance.now(), source.currentTime, source.videoWidth])
+    requestAnimationFrame(watch)
+  }
+  watch()
+}
+
+/** Seconds skipped (or gone back, below 0) at each switch between two videos. A slow frame or a pause is no jump. */
+function jumpsOf() {
+  const found = []
+  for (let n = 1; n < times.length; n++) {
+    const [at, time, width] = times[n]
+    const [lastAt, lastTime, lastWidth] = times[n - 1]
+    if (width === lastWidth) continue
+    const loop = 4
+    const step = ((time - lastTime + loop * 1.5) % loop) - loop / 2
+    found.push(step < 0 ? step : Math.max(0, step - (at - lastAt) / 1000))
+  }
+  return found
+}
+
 test('hands the focused tile over to HD in step, then back', async () => {
   await page.evaluate(() => {
     window.player = createPlayer()
@@ -107,34 +132,38 @@ test('hands the focused tile over to HD in step, then back', async () => {
     window.tile = player.add(clipOf(0), {element})
   })
   await until(() => tile.playing)
-  const start = await page.evaluate(() => {
-    player.focus(tile)
-    window.times = []
-    const watch = () => {
-      const {source} = tile.frame ?? {}
-      if (source?.currentTime !== undefined) times.push([performance.now(), source.currentTime, source.videoWidth])
-      requestAnimationFrame(watch)
-    }
-    watch()
-  })
-  assert.equal(start, undefined)
+  await page.evaluate(watchClock)
+  await page.evaluate(() => player.focus(tile))
   await until(() => tile.frame?.width === 320)
   await wait(300)
   await page.evaluate(() => player.focus(null))
   await until(() => tile.frame?.width === 128 && document.querySelectorAll('video').length === 1)
   await wait(300)
-  const jumps = await page.evaluate(() => {
-    const found = []
-    for (let n = 1; n < times.length; n++) {
-      const [at, time, width] = times[n]
-      const [lastAt, lastTime, lastWidth] = times[n - 1]
-      const gap = Math.abs(time - lastTime - (at - lastAt) / 1000)
-      if (width !== lastWidth) found.push(Math.min(gap, 4 - gap))
-    }
-    return found
-  })
+  const jumps = await page.evaluate(jumpsOf)
   assert.equal(jumps.length, 2, 'one switch to HD, one back')
-  for (const jump of jumps) assert.ok(jump < 0.15, `the clock jumped ${jump.toFixed(3)} s`)
+  for (const jump of jumps) assert.ok(Math.abs(jump) < 0.15, `the clock jumped ${jump.toFixed(3)} s`)
+})
+
+test('waits for a copy that is slow to start rather than jump back', async () => {
+  await page.evaluate(() => {
+    const {play} = HTMLMediaElement.prototype
+    const played = new WeakSet()
+    // The HD copy plays once to aim, and from then on takes half a second to start.
+    HTMLMediaElement.prototype.play = function () {
+      if (this.videoWidth !== 320 || !played.has(this)) return played.add(this), play.call(this)
+      return new Promise((resolve) => setTimeout(resolve, 500)).then(() => play.call(this))
+    }
+    window.player = createPlayer()
+    window.tile = player.add(clipOf(0), {element: box()})
+  })
+  await until(() => tile.playing)
+  await page.evaluate(watchClock)
+  await page.evaluate(() => player.focus(tile))
+  await until(() => tile.frame?.width === 320)
+  await wait(100)
+  const jumps = await page.evaluate(jumpsOf)
+  assert.equal(jumps.length, 1)
+  assert.ok(Math.abs(jumps[0]) < 0.15, `the clock jumped ${jumps[0].toFixed(3)} s`)
 })
 
 test('plays the sound of the focused tile on the clock of its video', async () => {
