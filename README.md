@@ -121,6 +121,18 @@ export function Grid({clips}: {clips: Clip[]}) {
 
 `poster-2="…"` adds a still at 2 seconds, and `start-at="2"` starts there. Attributes are read when the element enters the page; to change its clip later, set `element.clip`. From a script, `getPlayer()` gives the player of the page: `getPlayer().focus(element.tile)`.
 
+### Sanity
+
+```ts
+import {CLIP, sanityPoster} from 'praxiloop/sanity'
+
+const QUERY = defineQuery(`*[_type == 'series'][0]{'clips': medias[].video{${CLIP}}}`)
+
+createPlayer({posterUrl: sanityPoster})
+```
+
+For the fields of [sanity-plugin-praxiloop](https://github.com/benitodotcool/sanity-plugin-praxiloop). `CLIP` is a plain string: your site does not install the plugin.
+
 ### Components
 
 | | Vue, Nuxt | React |

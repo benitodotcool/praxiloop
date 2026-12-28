@@ -52,6 +52,10 @@
       "types": "./dist/element.d.ts",
       "default": "./dist/element.js"
     },
+    "./sanity": {
+      "types": "./dist/sanity.d.ts",
+      "default": "./dist/sanity.js"
+    },
     "./package.json": "./package.json"
   },
   "bin": {
@@ -77,6 +81,7 @@
     "@types/react-dom": "^19.3.0",
     "esbuild": "^0.28.2",
     "ffmpeg-ffprobe-static": "^6.1.2-rc.1",
+    "groq-js": "^2.0.4",
     "playwright": "1.63.0",
     "publint": "^0.3.25",
     "react": "^19.3.1",
