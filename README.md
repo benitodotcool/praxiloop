@@ -131,7 +131,7 @@ const QUERY = defineQuery(`*[_type == 'series'][0]{'clips': medias[].video{${CLI
 createPlayer({posterUrl: sanityPoster})
 ```
 
-For the fields of [sanity-plugin-praxiloop](https://github.com/benitodotcool/sanity-plugin-praxiloop). `CLIP` is a plain string: your site does not install the plugin.
+For the fields of [sanity-plugin-praxiloop](https://github.com/brun-network/sanity-plugin-praxiloop). `CLIP` is a plain string: your site does not install the plugin.
 
 ### Components
 
@@ -201,7 +201,7 @@ Sound is brought to one loudness. Metadata is removed, the position of the phone
 
 ### Serve them
 
-Files are read with `fetch`, so another domain must send CORS headers. H.264 in MP4 plays everywhere. [sanity-plugin-praxiloop](https://github.com/benitodotcool/sanity-plugin-praxiloop) will make all of these from one video dropped in Sanity Studio.
+Files are read with `fetch`, so another domain must send CORS headers. H.264 in MP4 plays everywhere. [sanity-plugin-praxiloop](https://github.com/brun-network/sanity-plugin-praxiloop) will make all of these from one video dropped in Sanity Studio.
 
 ## Guide
 

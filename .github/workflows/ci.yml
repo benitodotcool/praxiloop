@@ -8,6 +8,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -27,7 +31,7 @@ jobs:
 
   # The engine of Safari, and the CLI on the system most people run it on.
   mac:
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
@@ -35,7 +39,8 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: brew install ffmpeg
+      # Homebrew compiles ffmpeg on an Intel Mac: the one of the npm package plays the computer's.
+      - run: echo "$PWD/node_modules/ffmpeg-ffprobe-static" >> "$GITHUB_PATH"
       - run: npx playwright install webkit
       - run: npm test
       - run: npm run test:browser
