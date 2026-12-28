@@ -27,12 +27,34 @@
   },
   "license": "MIT",
   "author": "Brun Network® (https://brun.network)",
-  "sideEffects": false,
+  "sideEffects": [
+    "./dist/element.js"
+  ],
   "type": "module",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./vue": {
+      "types": "./dist/vue.d.ts",
+      "default": "./dist/vue.js"
+    },
+    "./nuxt": {
+      "types": "./dist/nuxt.d.ts",
+      "default": "./dist/nuxt.js"
+    },
+    "./react": {
+      "types": "./dist/react.d.ts",
+      "default": "./dist/react.js"
+    },
+    "./element": {
+      "types": "./dist/element.d.ts",
+      "default": "./dist/element.js"
+    },
+    "./sanity": {
+      "types": "./dist/sanity.d.ts",
+      "default": "./dist/sanity.js"
     },
     "./package.json": "./package.json"
   },
@@ -46,23 +68,44 @@
     "build": "rm -rf dist && tsc",
     "demo": "npm run build && node demo/serve.js",
     "test": "node --test \"test/*.test.js\" \"test/cli/*.test.js\"",
-    "test:browser": "npm run build && node --test \"test/browser/*.test.js\"",
+    "test:browser": "npm run build && node --test --test-concurrency=1 \"test/browser/*.test.js\"",
     "check": "tsc --noEmit && npm test && npm run test:browser && publint --strict && attw --pack --profile esm-only",
     "prepack": "npm run build"
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "^0.18.5",
+    "@nuxt/kit": "^4.7.1",
+    "@nuxt/schema": "^4.7.1",
     "@types/node": "^24.19.5",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "esbuild": "^0.28.2",
     "ffmpeg-ffprobe-static": "^6.1.2-rc.1",
+    "groq-js": "^2.0.4",
     "playwright": "1.63.0",
     "publint": "^0.3.25",
-    "typescript": "^7.0.2"
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "^7.0.2",
+    "vue": "^3.5.48"
   },
   "peerDependencies": {
-    "ffmpeg-ffprobe-static": "^6.1.2-rc.1"
+    "@nuxt/kit": "^3.13.0 || ^4.0.0",
+    "ffmpeg-ffprobe-static": "^6.1.2-rc.1",
+    "react": ">=18",
+    "vue": "^3.5.0"
   },
   "peerDependenciesMeta": {
+    "@nuxt/kit": {
+      "optional": true
+    },
     "ffmpeg-ffprobe-static": {
+      "optional": true
+    },
+    "react": {
+      "optional": true
+    },
+    "vue": {
       "optional": true
     }
   },
