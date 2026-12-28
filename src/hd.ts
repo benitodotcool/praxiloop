@@ -3,6 +3,8 @@ import type {Decoder, Slot} from './decoder.ts'
 import type {MediaFile} from './files.ts'
 
 const GIVE_UP_MS = 8000
+/** Seconds between the two clocks that nobody sees. */
+const IN_STEP = 0.1
 
 interface Copy {
   slot: Slot
@@ -13,6 +15,8 @@ interface Copy {
   at: number
   wait: number
   lead: number
+  /** How long it takes to start, learnt from a start that came late. */
+  delay: number
   since: number
   resuming: boolean
 }
@@ -72,7 +76,7 @@ export function createHd(decoder: Decoder) {
     const {slot, video} = current
     const {currentTime, duration} = slot.video
     const ahead = loopDistance(currentTime, current.at, duration)
-    if (ahead > 0.03 && ahead < duration - 0.1) {
+    if (ahead > 0.03 + current.delay && ahead < duration - 0.1) {
       if (ahead <= current.wait + 0.2) return void (current.wait = ahead)
       // The tile went past it (a seek landed late): aim further ahead.
       current.lead = Math.min(current.lead * 2, 4)
@@ -84,6 +88,13 @@ export function createHd(decoder: Decoder) {
       video,
       () => copy === current && current.phase === 'start',
       () => {
+        const behind = loopDistance(video.currentTime, slot.video.currentTime, duration)
+        const late = behind > duration / 2 ? behind - duration : behind
+        if (Math.abs(late) > IN_STEP) {
+          current.delay = Math.max(0, current.delay + late)
+          current.lead = Math.max(current.lead, current.delay + 0.25)
+          return aim(current, slot.video.currentTime)
+        }
         current.phase = 'shown'
         if (slot.element) video.style.opacity = '1'
       },
@@ -104,6 +115,7 @@ export function createHd(decoder: Decoder) {
       wait: 0,
       // From memory a seek lands at once, so the copy can aim closer to the tile.
       lead: local ? 0.25 : 0.5,
+      delay: 0,
       since: performance.now(),
       resuming: false,
     }

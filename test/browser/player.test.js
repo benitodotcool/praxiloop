@@ -29,6 +29,7 @@ afterEach(async () => {
 async function open(options = {}) {
   await page?.context().close()
   server.requests.length = 0
+  server.streamed.clear()
   server.missing.clear()
   page = await (await browser.newContext({viewport: {width: 600, height: 500}, ...options})).newPage()
   page.on('pageerror', (error) => errors.push(error.message))
@@ -73,7 +74,10 @@ test('plays the nearest tiles up to the cap, stills first, and never loads the H
   for (let n = 0; n < 24; n++) assert.ok(before.includes(`0.jpg?${n}`), `the still of tile ${n} goes first`)
   assert.equal(server.requests.filter((url) => url.startsWith('320')).length, 0)
   assert.equal(server.requests.filter((url) => url.startsWith('sound')).length, 0)
-  assert.equal(new Set(server.requests).size, server.requests.length, 'each file is downloaded once')
+  // A video its element could not open within 4 s is asked again, by the element itself.
+  const fetched = server.requests.filter((url) => !server.streamed.has(url))
+  const twice = fetched.filter((url, n) => fetched.indexOf(url) !== n)
+  assert.deepEqual(twice, [], 'each file is downloaded once')
 })
 
 test('follows the scroll', async () => {
@@ -100,6 +104,31 @@ test('starts on the poster it shows', async () => {
   assert.ok(server.requests.includes('2.jpg?0') && !server.requests.includes('0.jpg?0'))
 })
 
+/** Notes the clock of what the tile shows, once per frame. */
+function watchClock() {
+  window.times = []
+  const watch = () => {
+    const {source} = tile.frame ?? {}
+    if (source?.currentTime !== undefined) times.push([performance.now(), source.currentTime, source.videoWidth])
+    requestAnimationFrame(watch)
+  }
+  watch()
+}
+
+/** Seconds skipped (or gone back, below 0) at each switch between two videos. A slow frame or a pause is no jump. */
+function jumpsOf() {
+  const found = []
+  for (let n = 1; n < times.length; n++) {
+    const [at, time, width] = times[n]
+    const [lastAt, lastTime, lastWidth] = times[n - 1]
+    if (width === lastWidth) continue
+    const loop = 4
+    const step = ((time - lastTime + loop * 1.5) % loop) - loop / 2
+    found.push(step < 0 ? step : Math.max(0, step - (at - lastAt) / 1000))
+  }
+  return found
+}
+
 test('hands the focused tile over to HD in step, then back', async () => {
   await page.evaluate(() => {
     window.player = createPlayer()
@@ -107,34 +136,38 @@ test('hands the focused tile over to HD in step, then back', async () => {
     window.tile = player.add(clipOf(0), {element})
   })
   await until(() => tile.playing)
-  const start = await page.evaluate(() => {
-    player.focus(tile)
-    window.times = []
-    const watch = () => {
-      const {source} = tile.frame ?? {}
-      if (source?.currentTime !== undefined) times.push([performance.now(), source.currentTime, source.videoWidth])
-      requestAnimationFrame(watch)
-    }
-    watch()
-  })
-  assert.equal(start, undefined)
+  await page.evaluate(watchClock)
+  await page.evaluate(() => player.focus(tile))
   await until(() => tile.frame?.width === 320)
   await wait(300)
   await page.evaluate(() => player.focus(null))
   await until(() => tile.frame?.width === 128 && document.querySelectorAll('video').length === 1)
   await wait(300)
-  const jumps = await page.evaluate(() => {
-    const found = []
-    for (let n = 1; n < times.length; n++) {
-      const [at, time, width] = times[n]
-      const [lastAt, lastTime, lastWidth] = times[n - 1]
-      const gap = Math.abs(time - lastTime - (at - lastAt) / 1000)
-      if (width !== lastWidth) found.push(Math.min(gap, 4 - gap))
-    }
-    return found
-  })
+  const jumps = await page.evaluate(jumpsOf)
   assert.equal(jumps.length, 2, 'one switch to HD, one back')
-  for (const jump of jumps) assert.ok(jump < 0.15, `the clock jumped ${jump.toFixed(3)} s`)
+  for (const jump of jumps) assert.ok(Math.abs(jump) < 0.15, `the clock jumped ${jump.toFixed(3)} s`)
+})
+
+test('waits for a copy that is slow to start rather than jump back', async () => {
+  await page.evaluate(() => {
+    const {play} = HTMLMediaElement.prototype
+    const played = new WeakSet()
+    // The HD copy plays once to aim, and from then on takes half a second to start.
+    HTMLMediaElement.prototype.play = function () {
+      if (this.videoWidth !== 320 || !played.has(this)) return played.add(this), play.call(this)
+      return new Promise((resolve) => setTimeout(resolve, 500)).then(() => play.call(this))
+    }
+    window.player = createPlayer()
+    window.tile = player.add(clipOf(0), {element: box()})
+  })
+  await until(() => tile.playing)
+  await page.evaluate(watchClock)
+  await page.evaluate(() => player.focus(tile))
+  await until(() => tile.frame?.width === 320)
+  await wait(100)
+  const jumps = await page.evaluate(jumpsOf)
+  assert.equal(jumps.length, 1)
+  assert.ok(Math.abs(jumps[0]) < 0.15, `the clock jumped ${jumps[0].toFixed(3)} s`)
 })
 
 test('plays the sound of the focused tile on the clock of its video', async () => {
@@ -142,7 +175,7 @@ test('plays the sound of the focused tile on the clock of its video', async () =
     window.starts = []
     const {start} = AudioBufferSourceNode.prototype
     AudioBufferSourceNode.prototype.start = function (when, offset, length) {
-      starts.push({offset, video: tile.frame.source.currentTime})
+      starts.push({offset, video: tile.frame.source.currentTime, at: this.context.currentTime})
       return start.call(this, when, offset, length)
     }
     window.player = createPlayer()
@@ -162,7 +195,9 @@ test('plays the sound of the focused tile on the clock of its video', async () =
   await wait(4500)
   const starts = await page.evaluate(() => window.starts)
   for (const {offset, video} of starts) assert.ok(Math.abs(offset - video) < 0.05, `${offset} for ${video}`)
-  assert.ok(starts.length <= 4, `${starts.length} starts for one or two loops`)
+  // A slow machine stalls the video, and the sound rightly starts again: never where it already was, though.
+  const needless = starts.filter(({offset, at}, n) => n && Math.abs(starts[n - 1].offset + at - starts[n - 1].at - offset) < 0.07)
+  assert.deepEqual(needless, [], 'no cut in a sound that is in step')
   await page.click('button')
   await until(() => window.result === false)
   assert.equal(await page.evaluate(() => player.state.sound), false)
