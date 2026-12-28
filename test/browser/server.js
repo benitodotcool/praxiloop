@@ -3,10 +3,13 @@ import {createServer} from 'node:http'
 import {extname, join} from 'node:path'
 
 const ROOT = new URL('../..', import.meta.url).pathname
-const TYPES = {'.js': 'text/javascript', '.webm': 'video/webm', '.jpg': 'image/jpeg', '.html': 'text/html'}
+const TYPES = {'.js': 'text/javascript', '.webm': 'video/webm', '.mp4': 'video/mp4', '.m4a': 'audio/mp4', '.jpg': 'image/jpeg', '.html': 'text/html'}
 
-/** Serves the build and the fixtures, and logs every media request. */
-export async function serve(port = 0) {
+// WebKit on a Mac without a VP9 decoder needs H.264, which the Chromium of Playwright leaves out.
+const H264 = {'64.webm': '64.mp4', '128.webm': '128.mp4', '320.webm': '320.mp4', 'sound.webm': 'sound.m4a'}
+
+/** Serves the build and the fixtures, and logs every media request. `h264` answers with the same clips in H.264. */
+export async function serve({port = 0, h264 = false} = {}) {
   const requests = []
   const missing = new Set()
   const server = createServer(async (request, response) => {
@@ -18,7 +21,7 @@ export async function serve(port = 0) {
     const media = url.pathname.startsWith('/media/')
     if (media) requests.push(url.pathname.slice(7) + url.search)
     if (missing.has(url.pathname + url.search)) return response.writeHead(404).end()
-    const path = media ? join('test/browser/fixtures', url.pathname.slice(7)) : url.pathname
+    const path = media ? join('test/browser/fixtures', (h264 && H264[url.pathname.slice(7)]) || url.pathname.slice(7)) : url.pathname
     try {
       const body = await readFile(join(ROOT, path))
       response.setHeader('content-type', TYPES[extname(path)] ?? 'application/octet-stream')
