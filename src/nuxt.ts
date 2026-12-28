@@ -8,17 +8,17 @@ export interface ModuleOptions extends Omit<PlayerOptions, 'posterUrl'> {
   posterUrl?: string
 }
 
-const praxiloop: NuxtModule<ModuleOptions> = defineNuxtModule<ModuleOptions>({
-  meta: {name: 'praxiloop', configKey: 'videoLoops', compatibility: {nuxt: '>=3.13.0'}},
+const praxi: NuxtModule<ModuleOptions> = defineNuxtModule<ModuleOptions>({
+  meta: {name: 'praxi', configKey: 'videoLoops', compatibility: {nuxt: '>=3.13.0'}},
   async setup({posterUrl, ...options}, nuxt) {
-    nuxt.options.build.transpile.push('praxiloop')
+    nuxt.options.build.transpile.push('praxi')
     const file = posterUrl && (await resolvePath(posterUrl))
     addPluginTemplate({
-      filename: 'praxiloop.mjs',
+      filename: 'praxi.mjs',
       getContents: () =>
         [
           `import {defineNuxtPlugin} from '#imports'`,
-          `import {createVideoLoops} from 'praxiloop/vue'`,
+          `import {createVideoLoops} from 'praxi/vue'`,
           file ? `import posterUrl from ${JSON.stringify(file)}` : 'const posterUrl = undefined',
           `const options = ${JSON.stringify(options)}`,
           `export default defineNuxtPlugin((nuxt) => {`,
@@ -26,9 +26,9 @@ const praxiloop: NuxtModule<ModuleOptions> = defineNuxtModule<ModuleOptions>({
           `})`,
         ].join('\n'),
     })
-    addComponent({name: 'VideoLoop', export: 'VideoLoop', filePath: 'praxiloop/vue'})
-    addImports({name: 'useVideoLoops', from: 'praxiloop/vue'})
+    addComponent({name: 'VideoLoop', export: 'VideoLoop', filePath: 'praxi/vue'})
+    addImports({name: 'useVideoLoops', from: 'praxi/vue'})
   },
 })
 
-export default praxiloop
+export default praxi

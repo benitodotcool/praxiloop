@@ -1,5 +1,5 @@
 {
-  "name": "praxiloop",
+  "name": "praxi",
   "version": "0.0.0",
   "description": "Many video loops on one page, all smooth. Preloading, bandwidth, play caps, HD and synced sound, from plain MP4 files.",
   "keywords": [
@@ -19,11 +19,11 @@
     "react",
     "vue"
   ],
-  "homepage": "https://github.com/brun-network/praxiloop#readme",
-  "bugs": "https://github.com/brun-network/praxiloop/issues",
+  "homepage": "https://github.com/brun-network/praxi#readme",
+  "bugs": "https://github.com/brun-network/praxi/issues",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/brun-network/praxiloop.git"
+    "url": "git+https://github.com/brun-network/praxi.git"
   },
   "license": "MIT",
   "author": "Brun Network® (https://brun.network)",
@@ -59,7 +59,7 @@
     "./package.json": "./package.json"
   },
   "bin": {
-    "praxiloop": "dist/cli/bin.js"
+    "praxi": "dist/cli/bin.js"
   },
   "files": [
     "dist"
