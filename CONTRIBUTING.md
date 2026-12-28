@@ -1,0 +1,37 @@
+# Contributing
+
+Thanks for helping. Issues and pull requests are welcome, in English.
+
+## Setup
+
+Node 22 or later.
+
+```sh
+npm install
+npx playwright install chromium   # once
+npm test               # rules, in Node
+npm run test:browser   # the player, in Chromium
+npm run demo           # a page to try it
+npm run check          # everything, plus the package lint
+```
+
+## Ground rules
+
+- **No runtime dependency.**
+- **Logic only.** No design, no controls, no layout beyond filling the box.
+- **Rules are pure.** What to load and what to drop is decided in `src/plan.ts`, and tested there.
+- **A browser workaround says what it was seen on.** Test on a real iPhone before removing one: Chromium does not show those bugs.
+
+Read [docs/architecture.md](./docs/architecture.md) first.
+
+## Commits
+
+Conventional commits: `type(scope): what changed`, imperative, lowercase, no period. Types: feat, fix, refactor, docs, test, chore, ci.
+
+## Releases
+
+Maintainers only. Versions follow [Semantic Versioning](https://semver.org). While in `0.x`, breaking changes bump the minor.
+
+1. Move the `Unreleased` notes of `CHANGELOG.md` under the new version.
+2. `npm version patch|minor|major -m "chore(release): v%s"`.
+3. `git push --follow-tags`. The `Publish` workflow tests, publishes to npm and creates the GitHub release.
