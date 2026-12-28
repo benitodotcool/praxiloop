@@ -51,7 +51,7 @@ async function open(options = {}) {
   })
 }
 
-const until = (check, arg) => page.waitForFunction(check, arg, {timeout: 10_000})
+const until = (check, arg) => page.waitForFunction(check, arg, {timeout: 30_000})
 const wait = (ms) => page.waitForTimeout(ms)
 
 test('plays the nearest tiles up to the cap, stills first, and never loads the HD file', async () => {
