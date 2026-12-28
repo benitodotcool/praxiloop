@@ -1,0 +1,552 @@
+import {createDecoder, createVideo, HAVE_CURRENT_DATA} from './decoder.ts'
+import type {Autoplay, Slot} from './decoder.ts'
+import {createFiles} from './files.ts'
+import type {MediaFile} from './files.ts'
+import {createGovernor} from './governor.ts'
+import {createHd} from './hd.ts'
+import {hdSource, perPointer, pickDownloads, pickReleases, posterAt, rankOf, TIER, tileSource} from './plan.ts'
+import {createSound} from './sound.ts'
+import type {Clip, Frame, Player, PlayerOptions, PlayerState, PreloadOptions, Tile} from './types.ts'
+
+const PLAN_MS = 120
+/** Bytes per millisecond (1.5 MB/s) above which the HD files one step away load ahead. */
+const FAST_LINK = 1500
+/** The box an image or a video fills when the player creates it. */
+const FILL = 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover'
+
+const matches = (query: string) => window.matchMedia(query).matches
+const savesData = () => !!(navigator as Navigator & {connection?: {saveData?: boolean}}).connection?.saveData
+
+/** Creates a player. Safe to call on a server: it touches the page from the first tile on. */
+export function createPlayer(options: PlayerOptions = {}): Player {
+  const maxPlaying = perPointer(options.maxPlaying, {fine: 12, coarse: 6})
+  const maxDecoders = perPointer(options.maxDecoders, {fine: 24, coarse: 10})
+  const maxMemory = perPointer(options.maxMemory, {fine: 150e6, coarse: 60e6})
+  const {adaptive = true, hd: useHd = true, reducedMotion = 'respect', posterUrl = (url) => url} = options
+
+  const slots = new Set<Slot>()
+  const slotOf = new WeakMap<Tile, Slot>()
+  const byElement = new WeakMap<Element, Slot>()
+  const listeners = new Set<(state: PlayerState) => void>()
+  const autoplay: Autoplay = {blocked: false, blockedAt: 0}
+  const replan = () => void (planAt = 0)
+
+  const files = createFiles(replan)
+  const governor = createGovernor()
+  const decoder = createDecoder(autoplay, replan)
+  const hd = createHd(decoder)
+  const sound = createSound((slot) => hd.shown(slot) ?? slot.video, emit)
+
+  let page: AbortController | null = null
+  let observer: IntersectionObserver | null = null
+  let frame = 0
+  let lastFrame = 0
+  let planAt = 0
+  let moving = false
+  let destroyed = false
+  let ready = false
+  let posters = false
+  /** The slots that may play: the nearest ones on screen. */
+  let allowed = new Set<Slot>()
+  let focused: Slot | null = null
+  let landsAt = 0
+  let solo = false
+  let soloAt = 0
+  let next: {clips: Clip[]; video: boolean; hd: boolean} = {clips: [], video: false, hd: false}
+  let lastWidth = 0
+  let state = snapshot()
+
+  function snapshot(): PlayerState {
+    return {
+      playing: playingCount(),
+      loading: files.active.poster + files.active.video + files.active.hd,
+      posters,
+      ready,
+      blocked: autoplay.blocked,
+      sound: sound.on,
+      bytes: files.bytes,
+    }
+  }
+
+  function emit() {
+    const current = snapshot()
+    const keys = Object.keys(current) as (keyof PlayerState)[]
+    if (keys.every((key) => current[key] === state[key])) return
+    state = current
+    for (const listener of [...listeners]) listener(state)
+  }
+
+  /* Page */
+
+  function start() {
+    if (destroyed) throw new Error('praxiloop: this player was destroyed')
+    if (page) return
+    page = new AbortController()
+    const {signal} = page
+    observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          const slot = byElement.get(entry.target)
+          if (slot) slot.observed = entry.isIntersecting
+        }
+        replan()
+      },
+      {rootMargin: '50%'},
+    )
+    document.addEventListener(
+      'visibilitychange',
+      () => {
+        const now = performance.now()
+        // Time spent hidden is not a source failing to answer, nor a slow frame.
+        if (!document.hidden) {
+          for (const slot of slots) if (slot.phase === 'loading') slot.since = now
+          hd.pageShown(now)
+          governor.reset(now)
+          lastFrame = 0
+        }
+        update(now)
+        sound.followVisibility()
+      },
+      {signal},
+    )
+    window.addEventListener(
+      'online',
+      () => {
+        files.retryNow()
+        replan()
+      },
+      {signal},
+    )
+    // A touchstart is not a gesture WebKit trusts for playback, so pointerdown is left out.
+    for (const type of ['pointerup', 'keydown'])
+      window.addEventListener(type, (event) => gesture(event.target), {signal, capture: true})
+    frame = requestAnimationFrame(tick)
+  }
+
+  const unlocked = new WeakSet<HTMLVideoElement>()
+
+  /** WebKit lifts its playback restriction per element, on a play() inside a gesture: each video gets one. */
+  function gesture(target: EventTarget | null) {
+    const {blocked} = autoplay
+    autoplay.blocked = false
+    sound.gesture(target)
+    for (const video of [...[...slots].map((slot) => slot.video), hd.video]) {
+      if (!video?.src || !video.paused || (unlocked.has(video) && !blocked)) continue
+      unlocked.add(video)
+      video.play().catch(() => {})
+      video.pause()
+    }
+    if (blocked) update(performance.now())
+  }
+
+  function tick(now: number) {
+    frame = requestAnimationFrame(tick)
+    if (adaptive && lastFrame && slots.size)
+      governor.frame(now - lastFrame, now, playingCount(), slots.size)
+    lastFrame = now
+    // Event times and frame times differ by a few milliseconds: everything else reads one clock.
+    update(performance.now())
+  }
+
+  function playingCount() {
+    let count = 0
+    for (const slot of slots) if (slot.playing || hd.shown(slot)) count++
+    return count
+  }
+
+  /* Plan: what to load, and which tiles hold a decoder */
+
+  const videosOn = () => reducedMotion === 'ignore' || !matches('(prefers-reduced-motion: reduce)')
+  const isSolo = (now: number) => solo && focused !== null && now >= soloAt
+
+  function posterFile(clip: Clip, time: number, width: number, drawn: boolean) {
+    const poster = posterAt(clip, time)
+    if (!poster) return null
+    const file = files.fileOf(posterUrl(poster.url, width), 'poster')
+    file.wantsBitmap ||= drawn
+    return file
+  }
+
+  function chooseSource(clip: Clip, width: number) {
+    return tileSource(clip, {width, pixelRatio: devicePixelRatio || 1, saveData: savesData(), hd: useHd})
+  }
+
+  function videoFile(clip: Clip, url: string) {
+    const fallback = hdSource(clip)?.url ?? ''
+    return files.fileOf(url, 'video', fallback === url ? '' : fallback)
+  }
+
+  function hdFile(clip: Clip) {
+    const widest = hdSource(clip)
+    if (!useHd || !widest || clip.sources.length < 2 || savesData() || !videosOn()) return null
+    return files.fileOf(widest.url, 'hd')
+  }
+
+  /** Picks the files of a tile for its size. They hold still while its video is attached. */
+  function chooseFiles(slot: Slot) {
+    if (slot.src) return
+    const source = chooseSource(slot.clip, slot.width)
+    if (!source) return
+    slot.file = videoFile(slot.clip, source.url)
+    slot.poster = posterFile(slot.clip, slot.startAt, source.width, !slot.element)
+  }
+
+  /** Reads where the tiles with an element are. */
+  function measure() {
+    const {innerWidth, innerHeight} = window
+    for (const slot of slots) {
+      if (!slot.element) continue
+      slot.visibility = 'hidden'
+      if (!slot.observed) continue
+      const box = slot.element.getBoundingClientRect()
+      if (!box.width || !box.height) continue
+      const seen = box.right > 0 && box.left < innerWidth && box.bottom > 0 && box.top < innerHeight
+      slot.width = box.width
+      slot.visibility = seen ? 'visible' : 'near'
+      slot.distance = Math.hypot(
+        box.left + box.width / 2 - innerWidth / 2,
+        box.top + box.height / 2 - innerHeight / 2,
+      )
+    }
+  }
+
+  function plan(now: number) {
+    planAt = now + PLAN_MS
+    const coarse = matches('(pointer: coarse)')
+    const pointer = coarse ? 'coarse' : 'fine'
+    const videos = videosOn()
+    const alone = isSolo(now)
+    measure()
+
+    const visible: Slot[] = []
+    const near: Slot[] = []
+    const left: Slot[] = []
+    for (const slot of slots) {
+      // Behind a tile shown alone the others keep what they hold, and get nothing new.
+      if (alone ? slot === focused : slot.visibility === 'visible') visible.push(slot)
+      else if (!alone && slot.visibility === 'near') near.push(slot)
+      else left.push(slot)
+      if (slot.visibility !== 'hidden' || slot === focused) chooseFiles(slot)
+    }
+    const byDistance = (a: Slot, b: Slot) => a.distance - b.distance
+    visible.sort(byDistance)
+    near.sort(byDistance)
+    left.sort(byDistance)
+    lastWidth = visible[0]?.width || lastWidth
+
+    allowed = new Set(visible.slice(0, Math.min(maxPlaying[pointer], governor.cap)))
+    if (focused) allowed.add(focused)
+    // A tile the cap holds on its still is done waiting: it must not hold back the videos coming in.
+    const settled = (slot: Slot) =>
+      !allowed.has(slot) || slot.painted || slot.phase === 'failed' || slot.file?.state === 'failed'
+    ready = !videos || visible.every(settled)
+    posters = visible.every(({poster}) => !poster || poster.state === 'ready' || poster.state === 'failed')
+
+    rank(visible, near, videos)
+    download(now, coarse)
+
+    hd.unstick(now)
+    if (autoplay.blocked && now - autoplay.blockedAt > 3000) autoplay.blocked = false
+    for (const slot of slots) {
+      if (slot.visibility !== 'hidden') showPoster(slot)
+      decoder.watch(slot, now)
+    }
+    assignDecoders(visible, near, left, {videos, alone, coarse, cap: maxDecoders[pointer]})
+    files.trim(maxMemory[pointer], isShown)
+    emit()
+  }
+
+  function rank(visible: Slot[], near: Slot[], videos: boolean) {
+    for (const file of files.all()) file.rank = Infinity
+    const need = (file: MediaFile | null, tier: number, position: number) => {
+      if (file) file.rank = Math.min(file.rank, rankOf(tier, position))
+    }
+    visible.forEach((slot, n) => {
+      need(slot.poster, TIER.poster, n)
+      if (videos) need(slot.file, TIER.video, n)
+    })
+    // Ranked even while the screen still loads, so a tile coming in does not lose its download.
+    near.forEach((slot, n) => {
+      need(slot.poster, TIER.nearPoster, n)
+      if (videos && !savesData()) need(slot.file, TIER.nearVideo, n)
+    })
+    if (focused) need(hdFile(focused.clip), TIER.focusHd, 0)
+    const drawn = [...slots].some((slot) => !slot.element)
+    next.clips.forEach((clip, n) => {
+      const source = chooseSource(clip, lastWidth)
+      if (!source) return
+      need(posterFile(clip, 0, source.width, drawn), TIER.nextPoster, n)
+      if (videos && next.video) need(videoFile(clip, source.url), TIER.nextVideo, n)
+      if (next.hd && files.speed > FAST_LINK) need(hdFile(clip), TIER.nextHd, n)
+    })
+  }
+
+  function download(now: number, coarse: boolean) {
+    const context = {
+      now,
+      active: files.active,
+      ready,
+      single: coarse || savesData(),
+      full: files.held() >= maxMemory[coarse ? 'coarse' : 'fine'],
+    }
+    const waiting = [...files.all()].some(
+      (file) => file.rank < Infinity && (file.state === 'idle' || (file.state === 'failed' && now >= file.retryAt)),
+    )
+    // A download nobody needs any more gives its bandwidth back to one that is waiting.
+    if (waiting) for (const file of files.all()) if (file.abort && file.rank === Infinity) file.abort.abort()
+    for (const file of pickDownloads(files.all(), context))
+      void files.load(file, file.rank < rankOf(TIER.nextHd, 0) ? 'high' : 'low')
+  }
+
+  function assignDecoders(
+    visible: Slot[],
+    near: Slot[],
+    left: Slot[],
+    {videos, alone, coarse, cap}: {videos: boolean; alone: boolean; coarse: boolean; cap: number},
+  ) {
+    if (!videos) {
+      for (const slot of slots) if (slot.src) detach(slot)
+      return
+    }
+    const limit = Math.min(visible.length + (coarse ? 2 : 6), cap)
+    // Behind a tile shown alone nothing is dropped, so the focused one may always add its own.
+    if (!alone) {
+      const holder = (slot: Slot) => ({slot, attached: !!slot.src, loaded: slot.file?.state === 'ready'})
+      const holders = {visible: visible.map(holder), near: near.map(holder), left: left.map(holder)}
+      for (const {slot} of pickReleases(holders, {cap: limit, ready})) detach(slot)
+    }
+    if (moving) return
+    let loading = 0
+    let count = 0
+    for (const slot of slots) {
+      if (slot.phase === 'loading') loading++
+      if (slot.src) count++
+    }
+    const room = alone ? count + 1 : limit
+    for (const slot of ready ? [...visible, ...near] : visible) {
+      if (loading >= (coarse ? 2 : 4) || count >= room) break
+      if (slot.src || slot.file?.state !== 'ready') continue
+      slot.file.usedAt = performance.now()
+      decoder.attach(slot, slot.file)
+      loading++
+      count++
+    }
+  }
+
+  function detach(slot: Slot) {
+    hd.cut(slot)
+    decoder.detach(slot)
+  }
+
+  const isShown = (file: MediaFile) => {
+    if (hd.uses(file.url)) return true
+    for (const slot of slots) {
+      if (slot.src === file.url) return true
+      if (slot.poster === file && slot.visibility !== 'hidden') return true
+    }
+    return false
+  }
+
+  function showPoster(slot: Slot) {
+    const {image, poster} = slot
+    // An image already on the page (rendered by the server) stays until the player's own is loaded.
+    if (!image || !poster?.image || image.src === poster.image.src) return
+    // Asked for the same way as the player's own, or the browser downloads it a second time.
+    image.crossOrigin = 'anonymous'
+    image.src = poster.image.src
+  }
+
+  /* Playback, once per frame */
+
+  function update(now: number) {
+    if (now >= planAt) plan(now)
+    const alone = isSolo(now)
+    for (const slot of slots) {
+      const kept = slot === focused || sound.fadingOut(slot)
+      const play =
+        slot.phase === 'ready' &&
+        !document.hidden &&
+        slot.visibility === 'visible' &&
+        (kept || (!alone && !moving && allowed.has(slot))) &&
+        !hd.shown(slot)
+      if (play !== slot.playing && !(play && autoplay.blocked)) decoder.play(slot, play)
+    }
+    // The HD copy of a tile whose sound fades out keeps playing until the fade ends.
+    const held = [...slots].find((slot) => slot !== focused && hd.holds(slot) && sound.fadingOut(slot))
+    const target = held ?? (focused?.visibility === 'visible' ? focused : null)
+    hd.update(target, target && hdFile(target.clip), held !== undefined || now >= landsAt, now)
+    sound.update(now)
+  }
+
+  /* Tiles */
+
+  function add(clip: Clip, {element, startAt = 0, width = 0}: Parameters<Player['add']>[1] = {}): Tile {
+    start()
+    const made: HTMLElement[] = []
+    let image: HTMLImageElement | null = null
+    let video: HTMLVideoElement | null = null
+    if (element) {
+      image = element.querySelector('img')
+      video = element.querySelector('video')
+      if ((!image || !video) && getComputedStyle(element).position === 'static')
+        element.style.position = 'relative'
+      if (!image) {
+        image = document.createElement('img')
+        image.alt = ''
+        image.style.cssText = FILL
+        element.append(image)
+        made.push(image)
+      }
+      if (!video) {
+        video = createVideo()
+        video.style.cssText = FILL
+        image.after(video)
+        made.push(video)
+      }
+      video.style.opacity = '0'
+    }
+    const slot: Slot = {
+      clip,
+      startAt,
+      element: element ?? null,
+      width,
+      visibility: 'hidden',
+      distance: Infinity,
+      observed: false,
+      image,
+      video: video ?? createVideo(),
+      poster: null,
+      file: null,
+      src: '',
+      phase: 'empty',
+      token: 0,
+      since: 0,
+      aimed: true,
+      painted: false,
+      playing: false,
+    }
+    decoder.bind(slot)
+    slots.add(slot)
+    if (element) {
+      byElement.set(element, slot)
+      observer?.observe(element)
+    }
+    replan()
+
+    const tile: Tile = {
+      get clip() {
+        return slot.clip
+      },
+      get frame() {
+        return frameOf(slot)
+      },
+      get playing() {
+        return slot.playing || !!hd.shown(slot)
+      },
+      place({visibility, distance = 0, width: placed}) {
+        if (slot.element) throw new Error('praxiloop: a tile with an element places itself')
+        if (visibility !== slot.visibility) replan()
+        slot.visibility = visibility
+        slot.distance = distance
+        if (placed) slot.width = placed
+      },
+      load(nextClip, {startAt: from = 0} = {}) {
+        if (!slots.has(slot)) return
+        const same = nextClip.id === slot.clip.id && from === slot.startAt
+        slot.clip = nextClip
+        if (same) return
+        slot.startAt = from
+        hd.cut(slot)
+        sound.cut(slot, false)
+        if (slot.src) decoder.detach(slot)
+        slot.poster = slot.file = null
+        slot.image?.removeAttribute('src')
+        replan()
+      },
+      remove() {
+        if (!slots.delete(slot)) return
+        if (focused === slot) focused = null
+        hd.cut(slot)
+        sound.cut(slot, true)
+        decoder.detach(slot)
+        decoder.unbind(slot)
+        if (element) {
+          observer?.unobserve(element)
+          byElement.delete(element)
+        }
+        for (const node of made) node.remove()
+        replan()
+      },
+    }
+    slotOf.set(tile, slot)
+    return tile
+  }
+
+  function frameOf(slot: Slot): Frame | null {
+    const video = hd.over(slot) ?? (slot.painted ? slot.video : null)
+    if (video?.videoWidth)
+      return {
+        type: 'video',
+        source: video,
+        width: video.videoWidth,
+        height: video.videoHeight,
+        ready: video.readyState >= HAVE_CURRENT_DATA && !video.seeking,
+      }
+    const still = slot.poster?.bitmap ?? slot.poster?.image
+    if (!still) return null
+    const width = still instanceof HTMLImageElement ? still.naturalWidth : still.width
+    const height = still instanceof HTMLImageElement ? still.naturalHeight : still.height
+    return {type: 'poster', source: still, width, height, ready: true}
+  }
+
+  return {
+    get state() {
+      return state
+    },
+    get moving() {
+      return moving
+    },
+    set moving(value) {
+      moving = value
+    },
+    add,
+    focus(tile, {fade = 0, solo: alone = false} = {}) {
+      const slot = tile ? (slotOf.get(tile) ?? null) : null
+      const target = slot && slots.has(slot) ? slot : null
+      const now = performance.now()
+      if (alone && target && !(solo && focused)) soloAt = now + fade
+      solo = alone && target !== null
+      if (target !== focused) landsAt = now + fade
+      focused = target
+      sound.crossfade(target, fade)
+      replan()
+    },
+    preload(clips: Clip[], {video = true, hd: withHd = false}: PreloadOptions = {}) {
+      next = {clips: [...clips], video, hd: withHd}
+      sound.preload(withHd ? clips.flatMap(({audio}) => audio ?? []) : [])
+      replan()
+    },
+    setSound: (on) => (destroyed ? Promise.resolve(false) : sound.set(on)),
+    on(_type, listener) {
+      listeners.add(listener)
+      return () => void listeners.delete(listener)
+    },
+    destroy() {
+      if (destroyed) return
+      destroyed = true
+      listeners.clear()
+      if (!page) return
+      cancelAnimationFrame(frame)
+      page.abort()
+      observer?.disconnect()
+      for (const slot of slots) {
+        hd.cut(slot)
+        decoder.detach(slot)
+        decoder.unbind(slot)
+      }
+      slots.clear()
+      sound.destroy()
+      files.destroy()
+    },
+  }
+}

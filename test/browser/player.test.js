@@ -1,0 +1,312 @@
+import assert from 'node:assert/strict'
+import {after, afterEach, before, beforeEach, test} from 'node:test'
+import {chromium} from 'playwright'
+
+import {serve} from './server.js'
+
+let browser, server, page
+const errors = []
+
+before(async () => {
+  server = await serve()
+  browser = await chromium.launch({args: ['--autoplay-policy=document-user-activation-required']})
+})
+after(async () => {
+  await browser?.close()
+  server?.close()
+})
+
+beforeEach(() => open())
+afterEach(async () => {
+  await page.context().close()
+  assert.deepEqual(errors.splice(0), [])
+})
+
+async function open(options = {}) {
+  await page?.context().close()
+  server.requests.length = 0
+  server.missing.clear()
+  page = await (await browser.newContext({viewport: {width: 600, height: 500}, ...options})).newPage()
+  page.on('pageerror', (error) => errors.push(error.message))
+  await page.goto(server.origin)
+  await page.evaluate(async () => {
+    const {createPlayer} = await import('/dist/index.js')
+    window.createPlayer = createPlayer
+    window.clipOf = (n) => ({
+      id: String(n),
+      sources: [64, 128, 320].map((width) => ({width, url: `/media/${width}.webm?${n}`})),
+      posters: [0, 2].map((time) => ({time, url: `/media/${time}.jpg?${n}`})),
+      audio: `/media/sound.webm?${n}`,
+    })
+    window.box = (style = '') => {
+      const element = document.createElement('div')
+      element.style.cssText = `width:100px;height:125px;float:left;${style}`
+      document.querySelector('main').append(element)
+      return element
+    }
+  })
+}
+
+const until = (check, arg) => page.waitForFunction(check, arg, {timeout: 10_000})
+const wait = (ms) => page.waitForTimeout(ms)
+
+test('plays the nearest tiles up to the cap, stills first, and never loads the HD file', async () => {
+  await page.evaluate(() => {
+    window.player = createPlayer({maxPlaying: 4, adaptive: false})
+    window.tiles = Array.from({length: 40}, (_, n) => player.add(clipOf(n), {element: box()}))
+  })
+  await until(() => player.state.playing === 4 && player.state.ready)
+  await wait(500)
+  const {playing, attached} = await page.evaluate(() => ({
+    playing: tiles.flatMap((tile, n) => (tile.playing ? [n] : [])),
+    attached: [...document.querySelectorAll('video')].filter((video) => video.src).length,
+  }))
+  // Six columns and four rows on screen: the centre is between the tiles 8, 9, 14 and 15.
+  assert.deepEqual(playing, [8, 9, 14, 15])
+  assert.ok(attached <= 24, `${attached} decoders`)
+  const firstVideo = server.requests.findIndex((url) => url.includes('webm'))
+  const before = server.requests.slice(0, firstVideo)
+  for (let n = 0; n < 24; n++) assert.ok(before.includes(`0.jpg?${n}`), `the still of tile ${n} goes first`)
+  assert.equal(server.requests.filter((url) => url.startsWith('320')).length, 0)
+  assert.equal(server.requests.filter((url) => url.startsWith('sound')).length, 0)
+  assert.equal(new Set(server.requests).size, server.requests.length, 'each file is downloaded once')
+})
+
+test('follows the scroll', async () => {
+  await page.evaluate(() => {
+    window.player = createPlayer({adaptive: false})
+    window.first = player.add(clipOf(0), {element: box()})
+    box('height:3000px')
+    window.last = player.add(clipOf(1), {element: box('clear:both')})
+  })
+  await until(() => first.playing && !last.playing)
+  assert.ok(!server.requests.some((url) => url.endsWith('?1')), 'nothing loads for a tile far away')
+  await page.evaluate(() => scrollTo(0, 1e5))
+  await until(() => last.playing && !first.playing)
+})
+
+test('starts on the poster it shows', async () => {
+  await page.evaluate(() => {
+    window.player = createPlayer()
+    window.element = box()
+    window.tile = player.add(clipOf(0), {element, startAt: 2})
+  })
+  await until(() => element.querySelector('video').style.opacity === '1')
+  assert.ok((await page.evaluate(() => element.querySelector('video').currentTime)) >= 2)
+  assert.ok(server.requests.includes('2.jpg?0') && !server.requests.includes('0.jpg?0'))
+})
+
+test('hands the focused tile over to HD in step, then back', async () => {
+  await page.evaluate(() => {
+    window.player = createPlayer()
+    window.element = box()
+    window.tile = player.add(clipOf(0), {element})
+  })
+  await until(() => tile.playing)
+  const start = await page.evaluate(() => {
+    player.focus(tile)
+    window.times = []
+    const watch = () => {
+      const {source} = tile.frame ?? {}
+      if (source?.currentTime !== undefined) times.push([performance.now(), source.currentTime, source.videoWidth])
+      requestAnimationFrame(watch)
+    }
+    watch()
+  })
+  assert.equal(start, undefined)
+  await until(() => tile.frame?.width === 320)
+  await wait(300)
+  await page.evaluate(() => player.focus(null))
+  await until(() => tile.frame?.width === 128 && document.querySelectorAll('video').length === 1)
+  await wait(300)
+  const jumps = await page.evaluate(() => {
+    const found = []
+    for (let n = 1; n < times.length; n++) {
+      const [at, time, width] = times[n]
+      const [lastAt, lastTime, lastWidth] = times[n - 1]
+      const gap = Math.abs(time - lastTime - (at - lastAt) / 1000)
+      if (width !== lastWidth) found.push(Math.min(gap, 4 - gap))
+    }
+    return found
+  })
+  assert.equal(jumps.length, 2, 'one switch to HD, one back')
+  for (const jump of jumps) assert.ok(jump < 0.15, `the clock jumped ${jump.toFixed(3)} s`)
+})
+
+test('plays the sound of the focused tile on the clock of its video', async () => {
+  await page.evaluate(() => {
+    window.starts = []
+    const {start} = AudioBufferSourceNode.prototype
+    AudioBufferSourceNode.prototype.start = function (when, offset, length) {
+      starts.push({offset, video: tile.frame.source.currentTime})
+      return start.call(this, when, offset, length)
+    }
+    window.player = createPlayer()
+    window.tile = player.add(clipOf(0), {element: box()})
+    window.states = []
+    player.on('change', ({sound}) => states.push(sound))
+    document.querySelector('button').onclick = async () => (window.result = await player.setSound(!player.state.sound))
+  })
+  await until(() => tile.playing)
+  await page.click('button')
+  await until(() => window.result === true)
+  await wait(300)
+  assert.equal(await page.evaluate(() => starts.length), 0, 'no sound without a focused tile')
+  await page.evaluate(() => player.focus(tile))
+  await until(() => starts.length > 0)
+  // Past one loop, and past the switch to HD.
+  await wait(4500)
+  const starts = await page.evaluate(() => window.starts)
+  for (const {offset, video} of starts) assert.ok(Math.abs(offset - video) < 0.05, `${offset} for ${video}`)
+  assert.ok(starts.length <= 4, `${starts.length} starts for one or two loops`)
+  await page.click('button')
+  await until(() => window.result === false)
+  assert.equal(await page.evaluate(() => player.state.sound), false)
+})
+
+test('says the sound is off when the browser refuses it', async () => {
+  // Playwright runs every script as a gesture, so the refusal is played by the page.
+  const on = await page.evaluate(async () => {
+    AudioContext.prototype.resume = () => new Promise(() => {})
+    Object.defineProperty(AudioContext.prototype, 'state', {get: () => 'suspended'})
+    window.player = createPlayer()
+    return player.setSound(true)
+  })
+  assert.equal(on, false)
+  assert.equal(await page.evaluate(() => player.state.sound), false)
+})
+
+test('starts the videos on the first gesture when autoplay is refused', async () => {
+  await page.evaluate(() => {
+    const {play} = HTMLMediaElement.prototype
+    window.refused = true
+    addEventListener('pointerup', () => (refused = false), {capture: true})
+    HTMLMediaElement.prototype.play = function () {
+      return refused ? Promise.reject(new DOMException('', 'NotAllowedError')) : play.call(this)
+    }
+    window.player = createPlayer()
+    window.tile = player.add(clipOf(0), {element: box()})
+  })
+  await until(() => player.state.blocked)
+  assert.equal(await page.evaluate(() => tile.frame.type), 'poster')
+  await page.mouse.click(400, 400)
+  await until(() => tile.playing && tile.frame.type === 'video' && !player.state.blocked)
+})
+
+test('gives the frames of a tile drawn on a canvas', async () => {
+  await page.evaluate(() => {
+    window.player = createPlayer()
+    window.tile = player.add(clipOf(0), {width: 100})
+    window.types = new Set()
+    const watch = () => (types.add(tile.frame?.type), requestAnimationFrame(watch))
+    watch()
+  })
+  await wait(300)
+  assert.equal(server.requests.length, 0, 'nothing loads before the tile is placed')
+  await page.evaluate(() => tile.place({visibility: 'visible', distance: 0}))
+  await until(() => tile.frame?.type === 'video')
+  assert.deepEqual(await page.evaluate(() => [...types]), [undefined, 'poster', 'video'])
+  assert.equal(
+    await page.evaluate(() => {
+      const gl = document.createElement('canvas').getContext('webgl')
+      gl.bindTexture(gl.TEXTURE_2D, gl.createTexture())
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, tile.frame.source)
+      return gl.getError()
+    }),
+    0,
+  )
+  await page.evaluate(() => tile.place({visibility: 'hidden'}))
+  await until(() => !tile.playing)
+})
+
+test('pauses while the page moves, and pauses the others behind a tile shown alone', async () => {
+  await page.evaluate(() => {
+    window.player = createPlayer({adaptive: false})
+    window.tiles = [0, 1, 2].map((n) => player.add(clipOf(n), {element: box()}))
+  })
+  await until(() => player.state.playing === 3)
+  await page.evaluate(() => (player.moving = true))
+  await until(() => player.state.playing === 0)
+  await page.evaluate(() => (player.moving = false))
+  await until(() => player.state.playing === 3)
+  await page.evaluate(() => player.focus(tiles[1], {solo: true, fade: 200}))
+  await until(() => !tiles[0].playing && tiles[1].playing && !tiles[2].playing)
+  await page.evaluate(() => player.focus(null))
+  await until(() => tiles.every((tile) => tile.playing))
+})
+
+test('preloads clips no tile shows yet, and shows another clip in a tile', async () => {
+  await page.evaluate(() => {
+    window.player = createPlayer()
+    window.element = box()
+    window.tile = player.add(clipOf(0), {element})
+    player.preload([clipOf(1)])
+  })
+  await until(() => tile.playing)
+  await until(() => player.state.loading === 0)
+  await wait(300)
+  const before = server.requests.length
+  assert.ok(server.requests.includes('128.webm?1') && server.requests.includes('0.jpg?1'))
+  await page.evaluate(() => tile.load(clipOf(1)))
+  await until(() => tile.playing && tile.frame?.type === 'video')
+  assert.ok(!server.requests.slice(before).some((url) => url.includes('webm')), 'the video was in memory')
+})
+
+test('falls back to the widest source when one is missing', async () => {
+  server.missing.add('/media/128.webm?0')
+  await page.evaluate(() => {
+    window.player = createPlayer()
+    window.tile = player.add(clipOf(0), {element: box()})
+  })
+  await until(() => tile.playing && tile.frame?.width === 320)
+})
+
+test('frees the videos nobody looks at past its memory budget', async () => {
+  await page.evaluate(() => {
+    window.live = 0
+    const {createObjectURL, revokeObjectURL} = URL
+    URL.createObjectURL = (blob) => (live++, createObjectURL.call(URL, blob))
+    URL.revokeObjectURL = (url) => (live--, revokeObjectURL.call(URL, url))
+    window.player = createPlayer({maxMemory: 1})
+    window.tile = player.add(clipOf(0), {width: 100})
+    tile.place({visibility: 'visible'})
+  })
+  for (const n of [1, 2, 3]) {
+    await until(() => tile.playing)
+    await page.evaluate((id) => tile.load(clipOf(id)), n)
+  }
+  await until(() => tile.playing)
+  await wait(300)
+  assert.equal(await page.evaluate(() => live), 1)
+  await page.evaluate(() => player.destroy())
+  assert.equal(await page.evaluate(() => live), 0)
+})
+
+test('shows stills only when the visitor asks for less motion', async () => {
+  await open({reducedMotion: 'reduce'})
+  await page.evaluate(() => {
+    window.player = createPlayer()
+    window.tile = player.add(clipOf(0), {element: box()})
+  })
+  await until(() => player.state.posters && player.state.ready && tile.frame?.type === 'poster')
+  await wait(400)
+  assert.ok(!server.requests.some((url) => url.includes('webm')))
+})
+
+test('uses the elements already in the box, and leaves the page as it was', async () => {
+  const html = '<img src="/media/0.jpg?0" alt="A clip" class="still"><video class="film"></video>'
+  await page.evaluate((markup) => {
+    window.player = createPlayer()
+    window.element = box()
+    element.innerHTML = markup
+    window.tile = player.add(clipOf(0), {element})
+    window.bare = box()
+    window.other = player.add(clipOf(1), {element: bare})
+  }, html)
+  await until(() => tile.playing && other.playing)
+  assert.equal(await page.evaluate(() => element.querySelectorAll('img, video').length), 2)
+  assert.equal(await page.evaluate(() => bare.children.length), 2)
+  await page.evaluate(() => (tile.remove(), other.remove()))
+  assert.equal(await page.evaluate(() => element.children.length), 2)
+  assert.equal(await page.evaluate(() => bare.children.length), 0)
+})
