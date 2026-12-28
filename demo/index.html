@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width" />
+  <title>praxiloop demo</title>
+  <style>
+    body { margin: 0; font: 14px system-ui; }
+    header { position: fixed; z-index: 2; inset: 0 0 auto; display: flex; gap: 16px; padding: 12px; background: #fff; }
+    main { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; padding: 56px 8px 8px; }
+    main div { aspect-ratio: 4 / 5; background: #eee; cursor: pointer; }
+    main .is-open { outline: 4px solid #111; }
+  </style>
+  <header><button>Sound: off</button><output></output></header>
+  <main></main>
+  <script type="module">
+    import {createPlayer} from '/dist/index.js'
+
+    const player = createPlayer()
+    const button = document.querySelector('button')
+    const output = document.querySelector('output')
+    let open = null
+
+    for (let n = 0; n < 60; n++) {
+      const element = document.createElement('div')
+      document.querySelector('main').append(element)
+      const tile = player.add(
+        {
+          id: String(n),
+          sources: [64, 128, 320].map((width) => ({width, url: `/media/${width}.webm?${n}`})),
+          posters: [0, 2].map((time) => ({time, url: `/media/${time}.jpg?${n}`})),
+          audio: `/media/sound.webm?${n}`,
+        },
+        {element, startAt: n % 2 ? 2 : 0},
+      )
+      element.onclick = () => {
+        document.querySelector('.is-open')?.classList.remove('is-open')
+        open = open === tile ? null : tile
+        element.classList.toggle('is-open', open === tile)
+        player.focus(open, {fade: 300})
+      }
+    }
+
+    button.onclick = () => player.setSound(!player.state.sound)
+    player.on('change', (state) => {
+      button.textContent = `Sound: ${state.sound ? 'on' : 'off'}`
+      output.value = `${state.playing} playing, ${state.loading} loading, ${(state.bytes / 1e6).toFixed(1)} MB`
+    })
+  </script>
+</html>
