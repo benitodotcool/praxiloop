@@ -12,6 +12,8 @@ const H264 = {'64.webm': '64.mp4', '128.webm': '128.mp4', '320.webm': '320.mp4',
 export async function serve({port = 0, h264 = false} = {}) {
   const requests = []
   const missing = new Set()
+  // Only a media element asks for a range: the player downloads whole files.
+  const streamed = new Set()
   const server = createServer(async (request, response) => {
     const url = new URL(request.url, 'http://localhost')
     if (url.pathname === '/') {
@@ -20,6 +22,7 @@ export async function serve({port = 0, h264 = false} = {}) {
     }
     const media = url.pathname.startsWith('/media/')
     if (media) requests.push(url.pathname.slice(7) + url.search)
+    if (media && request.headers.range) streamed.add(url.pathname.slice(7) + url.search)
     if (missing.has(url.pathname + url.search)) return response.writeHead(404).end()
     const path = media ? join('test/browser/fixtures', (h264 && H264[url.pathname.slice(7)]) || url.pathname.slice(7)) : url.pathname
     try {
@@ -31,5 +34,5 @@ export async function serve({port = 0, h264 = false} = {}) {
     }
   })
   await new Promise((resolve) => server.listen(port, resolve))
-  return {origin: `http://localhost:${server.address().port}`, requests, missing, close: () => server.close()}
+  return {origin: `http://localhost:${server.address().port}`, requests, streamed, missing, close: () => server.close()}
 }

@@ -29,6 +29,7 @@ afterEach(async () => {
 async function open(options = {}) {
   await page?.context().close()
   server.requests.length = 0
+  server.streamed.clear()
   server.missing.clear()
   page = await (await browser.newContext({viewport: {width: 600, height: 500}, ...options})).newPage()
   page.on('pageerror', (error) => errors.push(error.message))
@@ -73,7 +74,10 @@ test('plays the nearest tiles up to the cap, stills first, and never loads the H
   for (let n = 0; n < 24; n++) assert.ok(before.includes(`0.jpg?${n}`), `the still of tile ${n} goes first`)
   assert.equal(server.requests.filter((url) => url.startsWith('320')).length, 0)
   assert.equal(server.requests.filter((url) => url.startsWith('sound')).length, 0)
-  assert.equal(new Set(server.requests).size, server.requests.length, 'each file is downloaded once')
+  // A video its element could not open within 4 s is asked again, by the element itself.
+  const fetched = server.requests.filter((url) => !server.streamed.has(url))
+  const twice = fetched.filter((url, n) => fetched.indexOf(url) !== n)
+  assert.deepEqual(twice, [], 'each file is downloaded once')
 })
 
 test('follows the scroll', async () => {
