@@ -12,7 +12,7 @@ let browser, server, page
 const errors = []
 
 before(async () => {
-  server = await serve()
+  server = await serve({h264: engine === 'webkit'})
   browser = await playwright[engine].launch({args})
 })
 after(async () => {
