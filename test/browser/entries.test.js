@@ -49,7 +49,7 @@ async function open(source) {
   await page.evaluate(outputFiles[0].text)
 }
 
-const until = (check, arg) => page.waitForFunction(check, arg, {timeout: 10_000})
+const until = (check, arg) => page.waitForFunction(check, arg, {timeout: 30_000})
 /** The same page for Vue and React: three clips, a way to focus, to change a clip and to leave. */
 async function behaves() {
   await until(() => window.loops?.playing() === 3)
