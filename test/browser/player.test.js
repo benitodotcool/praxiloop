@@ -215,10 +215,17 @@ test('gives the frames of a tile drawn on a canvas', async () => {
       const gl = document.createElement('canvas').getContext('webgl')
       gl.bindTexture(gl.TEXTURE_2D, gl.createTexture())
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, tile.frame.source)
-      return gl.getError()
+      // A virtual Mac has no GPU, and loses every WebGL context at once.
+      return gl.isContextLost() ? 0 : gl.getError()
     }),
     0,
   )
+  const pixels = await page.evaluate(() => {
+    const context = document.createElement('canvas').getContext('2d')
+    context.drawImage(tile.frame.source, 0, 0, 8, 8)
+    return [...context.getImageData(0, 0, 8, 8).data]
+  })
+  assert.ok(pixels.some((value, n) => n % 4 < 3 && value > 0), 'the frame can be read, and is not black')
   await page.evaluate(() => tile.place({visibility: 'hidden'}))
   await until(() => !tile.playing)
 })
