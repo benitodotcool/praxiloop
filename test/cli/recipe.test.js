@@ -80,3 +80,9 @@ test('reads a video as it is displayed', () => {
   assert.throws(() => probe({codec_type: 'audio'}), /no video/)
   assert.throws(() => probe({...base, disposition: {attached_pic: 1}}), /no video/)
 })
+
+test('takes the first ffmpeg found, unless told which', () => {
+  assert.equal(read('encode in')?.origin, null)
+  assert.equal(read('encode in --ffmpeg npm')?.origin, 'npm')
+  assert.throws(() => read('encode in --ffmpeg wasm'), UsageError)
+})

@@ -7,7 +7,7 @@ import type {Settings} from './recipe.ts'
 export const HELP = `praxiloop encode <videos or folders...> [options]
 
 Makes the files praxiloop plays: silent MP4s, stills, the sound, and a clips.json that lists them.
-Needs ffmpeg and ffprobe on this computer.
+Needs ffmpeg: the one of this computer, or the one of the npm package ffmpeg-ffprobe-static.
 
   --out <folder>       Where the files go                         (default: clips)
   --base <url>         Put before every URL of clips.json         (default: /<out>)
@@ -17,17 +17,24 @@ Needs ffmpeg and ffprobe on this computer.
   --fps <number>       Frames per second                          (default: 30)
   --no-audio           Leaves the sound out
   --jobs <number>      Videos encoded at once                     (default: half the processors)
+  --ffmpeg <which>     system: the one of this computer. npm: the one of the package
+                                                                  (default: system, then npm)
   --help
 `
 
 /** A mistake in the command, to show without a stack. */
 export class UsageError extends Error {}
 
+/** Where ffmpeg comes from: installed on the computer, or the npm package. */
+export type Origin = 'system' | 'npm'
+
 export interface Command {
   inputs: string[]
   out: string
   base: string
   jobs: number
+  /** Null: the first one found, the computer's first. */
+  origin: Origin | null
   settings: Settings
 }
 
@@ -50,6 +57,11 @@ function ratioOf(value: string) {
   return ratio
 }
 
+function originOf(value: string): Origin {
+  if (value !== 'system' && value !== 'npm') throw new UsageError(`--ffmpeg: "${value}" is neither system nor npm`)
+  return value
+}
+
 const isWhole = (n: number) => Number.isInteger(n) && n > 0
 
 /** Reads the arguments. Returns null when the help is asked for. */
@@ -68,6 +80,7 @@ export function readCommand(argv: string[]): Command | null {
         'fps': {type: 'string', default: '30'},
         'no-audio': {type: 'boolean', default: false},
         'jobs': {type: 'string'},
+        'ffmpeg': {type: 'string'},
         'help': {type: 'boolean', short: 'h', default: false},
       },
     })
@@ -85,6 +98,7 @@ export function readCommand(argv: string[]): Command | null {
     out,
     base: (values.base ?? `/${out.replace(/\\/g, '/').split('/').filter(Boolean).at(-1) ?? ''}`).replace(/\/+$/, ''),
     jobs: values.jobs ? number('jobs', values.jobs, isWhole) : Math.max(1, Math.floor(availableParallelism() / 2)),
+    origin: values.ffmpeg === undefined ? null : originOf(values.ffmpeg),
     settings: {
       widths: numbers('widths', values.widths, (n) => isWhole(n) && n >= 16),
       ratio: values.ratio ? ratioOf(values.ratio) : null,

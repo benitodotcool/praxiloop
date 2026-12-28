@@ -53,9 +53,18 @@
   "devDependencies": {
     "@arethetypeswrong/cli": "^0.18.5",
     "@types/node": "^24.19.5",
+    "ffmpeg-ffprobe-static": "^6.1.2-rc.1",
     "playwright": "1.63.0",
     "publint": "^0.3.25",
     "typescript": "^7.0.2"
+  },
+  "peerDependencies": {
+    "ffmpeg-ffprobe-static": "^6.1.2-rc.1"
+  },
+  "peerDependenciesMeta": {
+    "ffmpeg-ffprobe-static": {
+      "optional": true
+    }
   },
   "engines": {
     "node": ">=20"

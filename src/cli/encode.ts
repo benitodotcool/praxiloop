@@ -37,7 +37,7 @@ async function encodeVideo(
   folder: string,
   {id, settings, tools, warn}: {id: string; settings: Settings; tools: Tools; warn: (message: string) => void},
 ): Promise<Clip> {
-  const info = await probe(source)
+  const info = await probe(tools, source)
   const crop = cropOf(info, settings.ratio)
   const sizes = renditionsOf(crop, settings.widths)
   const times = posterTimes(settings.posters, info.duration, settings.fps)
@@ -51,12 +51,12 @@ async function encodeVideo(
       widest: size === sizes.at(-1),
       toneMap: info.hdr && tools.toneMap,
     }
-    await ffmpeg(videoArgs(source, join(folder, url), options))
+    await ffmpeg(tools, videoArgs(source, join(folder, url), options))
     sources.push({width: size.width, url})
   }
 
   const widest = sizes.at(-1)!
-  const encoded = await probe(join(folder, `${widest.width}.mp4`))
+  const encoded = await probe(tools, join(folder, `${widest.width}.mp4`))
   // Taken from a rendition, not from the source, so a still and the first frame of its video are the same.
   const still = sizes.at(-2) ?? widest
   const posters: NonNullable<Clip['posters']> = []
@@ -64,7 +64,7 @@ async function encodeVideo(
     const name = `poster-${time}`
     const url = `${name}.${tools.still === 'jpg' ? 'jpg' : 'webp'}`
     const target = join(folder, tools.still === 'cwebp' ? `${name}.png` : url)
-    await ffmpeg(stillArgs(join(folder, `${still.width}.mp4`), target, time, tools.still))
+    await ffmpeg(tools, stillArgs(join(folder, `${still.width}.mp4`), target, time, tools.still))
     if (tools.still === 'cwebp') {
       await run('cwebp', ['-quiet', '-m', '6', '-q', '62', target, '-o', join(folder, url)])
       await rm(target)
@@ -73,9 +73,9 @@ async function encodeVideo(
   }
 
   let audio: string | null = null
-  if (settings.audio && info.hasAudio && !(await isSilent(source))) {
+  if (settings.audio && info.hasAudio && !(await isSilent(tools, source))) {
     audio = 'audio.m4a'
-    await ffmpeg(audioArgs(source, join(folder, audio), encoded.duration))
+    await ffmpeg(tools, audioArgs(source, join(folder, audio), encoded.duration))
   }
   return {id, sources, posters, audio, duration: encoded.duration, width: widest.width, height: widest.height}
 }
@@ -99,9 +99,9 @@ async function readClips(file: string): Promise<Clip[]> {
 }
 
 /** Runs the command. Resolves to the number of videos that failed; the others are done. */
-export async function encode({inputs, out, base, jobs, settings}: Command, log: (line: string) => void) {
+export async function encode({inputs, out, base, jobs, origin, settings}: Command, log: (line: string) => void) {
   const videos = await findVideos(inputs)
-  const tools = await findTools()
+  const tools = await findTools(origin)
   const list = join(out, 'clips.json')
   const known = await readClips(list)
   const ids = uniqueIds(videos.map((video) => basename(video, extname(video))))

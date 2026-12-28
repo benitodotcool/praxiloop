@@ -50,7 +50,7 @@ Give the elements a size. The player adds an `img` and a `video` that fill them,
 npx praxiloop encode ./videos --out public/clips --ratio 4:5
 ```
 
-For each video of the folder, it writes three silent MP4s, the stills and the sound, then lists them all in `public/clips/clips.json`, ready for `player.add`. It uses the [ffmpeg](https://ffmpeg.org) installed on your computer (`brew install ffmpeg` on a Mac).
+For each video of the folder, it writes three silent MP4s, the stills and the sound, then lists them all in `public/clips/clips.json`, ready for `player.add`.
 
 ```
 public/clips/
@@ -61,6 +61,23 @@ public/clips/
     audio.m4a
 ```
 
+#### With or without ffmpeg installed
+
+The encoding is done by [ffmpeg](https://ffmpeg.org). There are two ways to have it:
+
+| | `--ffmpeg system` | `--ffmpeg npm` |
+| --- | --- | --- |
+| What it uses | The ffmpeg installed on your computer | The one of the npm package [ffmpeg-ffprobe-static](https://github.com/descriptinc/ffmpeg-ffprobe-static) |
+| To set up | `brew install ffmpeg` on a Mac, [ffmpeg.org](https://ffmpeg.org) elsewhere | `npm install --save-dev ffmpeg-ffprobe-static` |
+| Good for | One install for all your projects | Nothing to install by hand, the same version for the whole team and CI |
+| Watch out for | Builds differ: some leave out WebP or HDR conversion | 90 to 260 MB in `node_modules`, depending on the system |
+
+Both follow the same recipe, at the same quality. Without the option, the command takes the one of your computer, then the one of the package.
+
+The package is optional: installing praxiloop never downloads it. It gets ffmpeg from GitHub in an install script, which pnpm blocks until you run `pnpm approve-builds`. It has its own licence (GPL); praxiloop runs it as a separate program and does not include it.
+
+#### Options
+
 | Option | Default | |
 | --- | --- | --- |
 | `--out` | `clips` | Where the files go. A later run adds to the list, and replaces a clip done again |
@@ -69,10 +86,11 @@ public/clips/
 | `--ratio` | no crop | Crops around the centre, such as `4:5` |
 | `--posters` | `0,2,4` | Seconds of the stills. Each gets a key frame |
 | `--fps` | `30` | Frames per second |
+| `--ffmpeg` | `system`, then `npm` | Which ffmpeg to use, see above |
 | `--no-audio` | | Leaves the sound out |
 | `--jobs` | half the processors | Videos encoded at once |
 
-Sound is brought to one loudness. Metadata is removed, the position of the phone included. HDR is converted to standard colours when your ffmpeg has the `zscale` filter.
+Sound is brought to one loudness. Metadata is removed, the position of the phone included. HDR is converted to standard colours when ffmpeg has the `zscale` filter, as the npm package does. Without WebP, stills are made by `cwebp` if you have it, or as JPEG.
 
 ### Serve them
 
