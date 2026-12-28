@@ -1,6 +1,8 @@
 # praxiloop
 
-Plays many short looping videos at once, smoothly. You give it clips and boxes; it decides what to load, what to play, and when to switch to HD. No dependency, no styles, any framework.
+**Many video loops on one page, all smooth.**
+
+A page full of videos stutters, eats bandwidth, and breaks on phones. praxiloop decides what to load, what to play and when to switch to HD, so a grid of loops feels light on any connection. Your files stay plain MP4s on any host: no streaming service, no dependency, no imposed design.
 
 > **Status: in development.** Not on npm yet. The core and the CLI below work; the Vue, Nuxt, React and HTML entries come next.
 

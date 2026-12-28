@@ -1,7 +1,7 @@
 {
   "name": "praxiloop",
   "version": "0.0.0",
-  "description": "Plays many short looping videos at once, smoothly: preloading, bandwidth, play caps, HD and synced sound.",
+  "description": "Many video loops on one page, all smooth. Preloading, bandwidth, play caps, HD and synced sound, from plain MP4 files.",
   "keywords": [
     "video",
     "video-player",
