@@ -1,8 +1,9 @@
 import {readFile} from 'node:fs/promises'
 import {createServer} from 'node:http'
 import {extname, join} from 'node:path'
+import {fileURLToPath} from 'node:url'
 
-const ROOT = new URL('../..', import.meta.url).pathname
+const ROOT = fileURLToPath(new URL('../..', import.meta.url))
 const TYPES = {'.js': 'text/javascript', '.webm': 'video/webm', '.mp4': 'video/mp4', '.m4a': 'audio/mp4', '.jpg': 'image/jpeg', '.html': 'text/html'}
 
 // WebKit on a Mac without a VP9 decoder needs H.264, which the Chromium of Playwright leaves out.
