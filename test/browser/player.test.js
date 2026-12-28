@@ -175,7 +175,7 @@ test('plays the sound of the focused tile on the clock of its video', async () =
     window.starts = []
     const {start} = AudioBufferSourceNode.prototype
     AudioBufferSourceNode.prototype.start = function (when, offset, length) {
-      starts.push({offset, video: tile.frame.source.currentTime})
+      starts.push({offset, video: tile.frame.source.currentTime, at: this.context.currentTime})
       return start.call(this, when, offset, length)
     }
     window.player = createPlayer()
@@ -195,7 +195,9 @@ test('plays the sound of the focused tile on the clock of its video', async () =
   await wait(4500)
   const starts = await page.evaluate(() => window.starts)
   for (const {offset, video} of starts) assert.ok(Math.abs(offset - video) < 0.05, `${offset} for ${video}`)
-  assert.ok(starts.length <= 4, `${starts.length} starts for one or two loops`)
+  // A slow machine stalls the video, and the sound rightly starts again: never where it already was, though.
+  const needless = starts.filter(({offset, at}, n) => n && Math.abs(starts[n - 1].offset + at - starts[n - 1].at - offset) < 0.07)
+  assert.deepEqual(needless, [], 'no cut in a sound that is in step')
   await page.click('button')
   await until(() => window.result === false)
   assert.equal(await page.evaluate(() => player.state.sound), false)
