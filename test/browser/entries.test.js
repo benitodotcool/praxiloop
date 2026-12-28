@@ -51,7 +51,10 @@ async function open(source) {
 }
 
 const until = (check, arg) => page.waitForFunction(check, arg, {timeout: 30_000})
-/** The same page for Vue and React: three clips, a way to focus, to change a clip and to leave. */
+/**
+ * The same page for Vue and React: three clips, a way to focus, to change a clip and to leave. Not adaptive: a slow
+ * machine would rightly play fewer than three.
+ */
 async function behaves() {
   await until(() => window.loops?.playing() === 3)
   assert.equal(await page.evaluate(() => document.querySelectorAll('img').length), 3, 'the rendered stills are used')
@@ -78,7 +81,7 @@ test('Vue: server markup, focus by id, another clip in a tile, unmount', async (
       api = useVideoLoops()
       return () => clips.value.map((n, key) => h(VideoLoop, {key, clip: clipOf(n), class: 'tile', style}))
     }}
-    const make = () => createSSRApp(Page).use(createVideoLoops())
+    const make = () => createSSRApp(Page).use(createVideoLoops({adaptive: false}))
     const main = document.querySelector('main')
     renderToString(make()).then((html) => {
       main.innerHTML = html
@@ -112,7 +115,7 @@ test('React, in Strict Mode: server markup, focus by id, another clip in a tile,
       count = useVideoLoopsState((state) => state.playing)
       return clips.map((n, key) => h(VideoLoop, {key, clip: clipOf(n), className: 'tile', style}))
     }
-    const app = h(StrictMode, null, h(VideoLoopsProvider, null, h(Page)))
+    const app = h(StrictMode, null, h(VideoLoopsProvider, {adaptive: false}, h(Page)))
     const main = document.querySelector('main')
     window.markup = main.innerHTML = renderToString(app)
     const root = hydrateRoot(main, app)
