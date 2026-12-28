@@ -7,4 +7,5 @@ All notable changes to this project are documented here. The format follows [Kee
 ### Added
 
 - `createPlayer`: download order, play and decoder caps, memory budget, HD on the focused tile, synced sound, for DOM elements or for a canvas.
+- `praxiloop/vue`, `praxiloop/nuxt`, `praxiloop/react` and `praxiloop/element`: the player as components, with the still in the server markup.
 - `praxiloop encode`: makes the MP4s, stills and sound of a folder of videos and lists them in a `clips.json`. It runs the ffmpeg of the computer, or the one of the npm package `ffmpeg-ffprobe-static` (`--ffmpeg system` or `npm`).

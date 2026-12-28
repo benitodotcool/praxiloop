@@ -4,7 +4,7 @@
 
 A page full of videos stutters, eats bandwidth, and breaks on phones. praxiloop decides what to load, what to play and when to switch to HD, so a grid of loops feels light on any connection. Your files stay plain MP4s on any host: no streaming service, no dependency, no imposed design.
 
-> **Status: in development.** Not on npm yet. The core and the CLI below work; the Vue, Nuxt, React and HTML entries come next.
+> **Status: in development.** Not on npm yet. The player, its Vue, Nuxt, React and HTML entries and the CLI below work; it has not been checked on a real iPhone yet.
 
 - **Loads in the right order**: stills on screen, then videos on screen from the centre out, then what is about to come in.
 - **Plays only what it can**: a cap on the videos playing and on the decoders held, lowered while the page drops frames.
@@ -37,6 +37,99 @@ for (const element of document.querySelectorAll<HTMLElement>('.tile')) {
 ```
 
 Give the elements a size. The player adds an `img` and a `video` that fill them, or uses the ones already there.
+
+## With your framework
+
+Same player, same options. The components render the still on the server, bring no style beyond filling their box, and pass classes and events to it. Give them a size.
+
+### Nuxt
+
+```ts
+// nuxt.config.ts
+export default defineNuxtConfig({
+  modules: ['praxiloop/nuxt'],
+  videoLoops: {maxPlaying: {coarse: 4}},
+})
+```
+
+```vue
+<script setup lang="ts">
+const {sound, setSound, focus} = useVideoLoops()
+</script>
+
+<template>
+  <VideoLoop v-for="clip in clips" :key="clip.id" :clip="clip" class="tile" @click="focus(clip.id)" />
+  <button @click="setSound(!sound)">{{ sound ? 'Mute' : 'Unmute' }}</button>
+</template>
+```
+
+`VideoLoop` and `useVideoLoops` are auto-imported. A config cannot carry a function to the browser, so `posterUrl` is a file here: `posterUrl: '~/poster-url'`, with the function as its default export.
+
+### Vue
+
+```ts
+import {createVideoLoops} from 'praxiloop/vue'
+
+createApp(App).use(createVideoLoops({maxPlaying: {coarse: 4}})).mount('#app')
+```
+
+Then import `VideoLoop` and `useVideoLoops` from `praxiloop/vue`, and use them as above.
+
+### React and Next.js
+
+```tsx
+// app/layout.tsx
+import {VideoLoopsProvider} from 'praxiloop/react'
+
+export default function Layout({children}: {children: React.ReactNode}) {
+  return (
+    <html>
+      <body>
+        <VideoLoopsProvider maxPlaying={{coarse: 4}}>{children}</VideoLoopsProvider>
+      </body>
+    </html>
+  )
+}
+```
+
+```tsx
+'use client'
+import {type Clip, useVideoLoops, VideoLoop} from 'praxiloop/react'
+
+export function Grid({clips}: {clips: Clip[]}) {
+  const {sound, setSound, focus} = useVideoLoops()
+  return (
+    <>
+      {clips.map((clip) => (
+        <VideoLoop key={clip.id} clip={clip} className="tile" onClick={() => focus(clip.id)} />
+      ))}
+      <button onClick={() => setSound(!sound)}>{sound ? 'Mute' : 'Unmute'}</button>
+    </>
+  )
+}
+```
+
+`VideoLoop` alone also works in a server component. To pass `posterUrl`, a function, wrap the provider in a client component of your own.
+
+### HTML
+
+```html
+<script type="module" src="https://esm.sh/praxiloop/element"></script>
+
+<video-loop src-360="a-360.mp4" src-720="a-720.mp4" poster="a.webp" audio="a.m4a"></video-loop>
+```
+
+`poster-2="…"` adds a still at 2 seconds, and `start-at="2"` starts there. Attributes are read when the element enters the page; to change its clip later, set `element.clip`. From a script, `getPlayer()` gives the player of the page: `getPlayer().focus(element.tile)`.
+
+### Components
+
+| | Vue, Nuxt | React |
+| --- | --- | --- |
+| Props of `VideoLoop` | `clip`, `startAt`, `alt`, `as` | `clip`, `startAt`, `alt`, and those of a `div` |
+| `useVideoLoops()` | `player`, `state`, `sound`, `setSound`, `focus`, `preload` | `getPlayer`, `sound`, `setSound`, `focus`, `preload` |
+| The player's state | `state.value.ready` | `useVideoLoopsState((state) => state.ready)` |
+
+`focus` takes the id of a clip, or `null`, and the options of [`player.focus`](#open-a-tile).
 
 ## Your files
 

@@ -54,6 +54,14 @@ Each of these is worked around in the code. Most were measured on an iPhone; che
 - WebKit can present a first frame at 300x150. A tile shows its video from the second real frame on.
 - A video element keeps its decoder until garbage collection, unless its source is removed and `load()` called.
 
+## The entries
+
+`vue.ts`, `react.ts` and `element.ts` only mount tiles; `nuxt.ts` registers the Vue one. What they share is in `shared.ts`. Three rules hold for all:
+
+- The `src` of the still is rendered once. After that the player owns it, so a render of the framework never undoes what the player shows.
+- One player per app, created without touching the page: the server renders with it too.
+- React makes the player again after a destroy, because Strict Mode mounts everything twice.
+
 ## The CLI
 
 `src/cli/` never ships to the browser: the player does not import it.
