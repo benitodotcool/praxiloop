@@ -13,8 +13,12 @@ const skip = spawnSync('ffmpeg', ['-version']).error ? 'ffmpeg is not installed'
 let folder
 const source = (name, args) =>
   exec('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=480x270:rate=25', ...args, join(folder, 'in', name)])
-const praxiloop = (...args) =>
-  exec(process.execPath, ['--experimental-strip-types', '--no-warnings', BIN, ...args], {cwd: folder}).then(
+const praxiloop = (...args) => praxiloopWith({}, ...args)
+const praxiloopWith = (env, ...args) =>
+  exec(process.execPath, ['--experimental-strip-types', '--no-warnings', BIN, ...args], {
+    cwd: folder,
+    env: {...process.env, ...env},
+  }).then(
     ({stdout}) => ({code: 0, output: stdout}),
     (error) => ({code: error.code, output: error.stdout + error.stderr}),
   )
@@ -89,6 +93,21 @@ test('a still has the colours of its video', {skip}, async () => {
   let difference = 0
   for (let n = 0; n < still.length; n++) difference += still[n] - frame[n]
   assert.ok(Math.abs(difference / still.length) < 2, `${difference / still.length} levels apart`)
+})
+
+test('works without ffmpeg on the computer, with the npm package', {skip}, async () => {
+  const args = ['encode', 'in/2 Été.mp4', '--widths', '96', '--posters', '0']
+  const none = {PATH: folder}
+  const [system, npm, found, missing] = await Promise.all([
+    praxiloop(...args, '--out', 'system', '--ffmpeg', 'system'),
+    praxiloopWith(none, ...args, '--out', 'npm', '--ffmpeg', 'npm'),
+    praxiloopWith(none, ...args, '--out', 'found'),
+    praxiloopWith(none, ...args, '--out', 'missing', '--ffmpeg', 'system'),
+  ])
+  assert.deepEqual([system.code, npm.code, found.code, missing.code], [0, 0, 0, 1], npm.output)
+  assert.match(missing.output, /No ffmpeg found\. To use --ffmpeg system/)
+  const [a, b] = await Promise.all([clips('system/clips.json'), clips('npm/clips.json')])
+  assert.deepEqual(JSON.parse(JSON.stringify(b).replaceAll('/npm/', '/system/')), a)
 })
 
 test('a later run adds to the list, and replaces a clip done again', {skip}, async () => {

@@ -63,8 +63,10 @@ Each of these is worked around in the code. Most were measured on an iPhone; che
 | `bin.ts` | The command |
 | `options.ts` | Reads and checks the arguments |
 | `recipe.ts` | The rules, as pure functions: crop, sizes, bitrates, the arguments of ffmpeg |
-| `ffmpeg.ts` | Runs ffmpeg and ffprobe, and finds what this build can do |
+| `ffmpeg.ts` | Finds ffmpeg and ffprobe, on the computer or in the npm package, and what this build can do. Runs them |
 | `encode.ts` | One video after another, then `clips.json` |
+
+`ffmpeg-ffprobe-static` is an optional peer dependency, loaded only when the command needs it: the player keeps no dependency. Both origins are the same program run with the same arguments, so there is one recipe to maintain.
 
 Three details matter to the player:
 

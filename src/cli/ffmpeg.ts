@@ -1,7 +1,12 @@
 /// <reference types="node" />
 import {spawn} from 'node:child_process'
 import type {ChildProcess} from 'node:child_process'
+import {existsSync} from 'node:fs'
+import {createRequire} from 'node:module'
+import {join} from 'node:path'
 
+import {UsageError} from './options.ts'
+import type {Origin} from './options.ts'
 import type {Probe, StillFormat} from './recipe.ts'
 
 const running = new Set<ChildProcess>()
@@ -27,34 +32,83 @@ export function run(program: string, args: string[]): Promise<string> {
   })
 }
 
-export const ffmpeg = (args: string[]) =>
-  run('ffmpeg', ['-v', 'error', '-nostdin', '-y', ...args])
+interface Programs {
+  ffmpeg: string
+  ffprobe: string
+}
 
-export interface Tools {
+export interface Tools extends Programs {
   still: StillFormat
   toneMap: boolean
 }
 
-const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === 'ENOENT'
+export const ffmpeg = (tools: Programs, args: string[]) =>
+  run(tools.ffmpeg, ['-v', 'error', '-nostdin', '-y', ...args])
 
-/** What the ffmpeg of this computer can do: builds differ, and some leave WebP or tone mapping out. */
-export async function findTools(): Promise<Tools> {
+const PACKAGE = 'ffmpeg-ffprobe-static'
+
+/** The ffmpeg and ffprobe installed on this computer, or null. */
+async function systemPrograms(): Promise<Programs | null> {
+  const programs = {ffmpeg: 'ffmpeg', ffprobe: 'ffprobe'}
   try {
-    const [encoders, filters] = await Promise.all([
-      run('ffmpeg', ['-hide_banner', '-encoders']),
-      run('ffmpeg', ['-hide_banner', '-filters']),
-      run('ffprobe', ['-version']),
-    ])
-    if (!/\blibx264\b/.test(encoders)) throw new Error('This ffmpeg cannot encode H.264: it needs libx264')
-    const cwebp = () => run('cwebp', ['-version']).then(() => true, () => false)
-    return {
-      still: /\blibwebp\b/.test(encoders) ? 'webp' : (await cwebp()) ? 'cwebp' : 'jpg',
-      toneMap: /\bzscale\b/.test(filters) && /\btonemap\b/.test(filters),
-    }
+    await Promise.all([run(programs.ffmpeg, ['-version']), run(programs.ffprobe, ['-version'])])
+    return programs
   } catch (error) {
-    if (missing(error))
-      throw new Error('ffmpeg is not installed. On a Mac: brew install ffmpeg. Elsewhere: https://ffmpeg.org')
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
     throw error
+  }
+}
+
+/** The ones of the npm package, looked for next to praxiloop, then in the project. Null when it is not installed. */
+function packagePrograms(): Programs | null {
+  for (const from of [import.meta.url, join(process.cwd(), 'package.json')]) {
+    const require = createRequire(from)
+    try {
+      require.resolve(PACKAGE)
+    } catch {
+      continue
+    }
+    const {ffmpegPath, ffprobePath} = require(PACKAGE) as {ffmpegPath: string | null; ffprobePath: string | null}
+    if (!ffmpegPath || !ffprobePath) throw new UsageError(`${PACKAGE} has no ffmpeg for this computer`)
+    // pnpm, and npm when told to, skip the install script that downloads them.
+    if (!existsSync(ffmpegPath) || !existsSync(ffprobePath))
+      throw new UsageError(
+        `${PACKAGE} is installed, but its download did not run.\n` +
+          `Allow its install script (pnpm approve-builds), or run: node "${join(ffmpegPath, '../install.js')}"`,
+      )
+    return {ffmpeg: ffmpegPath, ffprobe: ffprobePath}
+  }
+  return null
+}
+
+const INSTALL = {
+  system: 'install it on this computer: brew install ffmpeg on a Mac, https://ffmpeg.org elsewhere',
+  npm: `add it to the project: npm install --save-dev ${PACKAGE}`,
+}
+
+async function findPrograms(origin: Origin | null): Promise<Programs> {
+  const found =
+    origin === 'npm' ? packagePrograms()
+    : origin === 'system' ? await systemPrograms()
+    : ((await systemPrograms()) ?? packagePrograms())
+  if (found) return found
+  if (origin) throw new UsageError(`No ffmpeg found. To use --ffmpeg ${origin}, ${INSTALL[origin]}`)
+  throw new UsageError(`No ffmpeg found. Two ways to get one:\n- ${INSTALL.system}\n- ${INSTALL.npm}`)
+}
+
+/** Finds ffmpeg and what it can do: builds differ, and some leave WebP or tone mapping out. */
+export async function findTools(origin: Origin | null): Promise<Tools> {
+  const programs = await findPrograms(origin)
+  const [encoders, filters] = await Promise.all([
+    run(programs.ffmpeg, ['-hide_banner', '-encoders']),
+    run(programs.ffmpeg, ['-hide_banner', '-filters']),
+  ])
+  if (!/\blibx264\b/.test(encoders)) throw new Error('This ffmpeg cannot encode H.264: it needs libx264')
+  const cwebp = () => run('cwebp', ['-version']).then(() => true, () => false)
+  return {
+    ...programs,
+    still: /\blibwebp\b/.test(encoders) ? 'webp' : (await cwebp()) ? 'cwebp' : 'jpg',
+    toneMap: /\bzscale\b/.test(filters) && /\btonemap\b/.test(filters),
   }
 }
 
@@ -95,15 +149,15 @@ export function readProbe(json: string): Probe {
   }
 }
 
-export const probe = async (file: string) =>
-  readProbe(await run('ffprobe', ['-v', 'error', '-show_streams', '-show_format', '-of', 'json', file]))
+export const probe = async (tools: Programs, file: string) =>
+  readProbe(await run(tools.ffprobe, ['-v', 'error', '-show_streams', '-show_format', '-of', 'json', file]))
 
 const PEAK = 'lavfi.astats.Overall.Peak_level'
 
 /** Whether a sound is pure silence, on which loudnorm fails: a clip filmed or exported muted often has such a track. */
-export async function isSilent(file: string) {
+export async function isSilent(tools: Programs, file: string) {
   const filter = `astats=metadata=1,ametadata=print:key=${PEAK}:file=-`
-  const output = await ffmpeg(['-i', file, '-map', '0:a:0', '-af', filter, '-f', 'null', '-'])
+  const output = await ffmpeg(tools, ['-i', file, '-map', '0:a:0', '-af', filter, '-f', 'null', '-'])
   const last = output.trim().split('\n').at(-1)?.split('=')[1]
   return last === undefined || last === '-inf' || Number(last) < -80
 }
