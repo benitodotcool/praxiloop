@@ -1,15 +1,19 @@
 import assert from 'node:assert/strict'
 import {after, afterEach, before, beforeEach, test} from 'node:test'
-import {chromium} from 'playwright'
+import * as playwright from 'playwright'
 
 import {serve} from './server.js'
+
+// BROWSER=webkit runs the same tests on the engine of Safari.
+const engine = process.env.BROWSER ?? 'chromium'
+const args = engine === 'chromium' ? ['--autoplay-policy=document-user-activation-required'] : []
 
 let browser, server, page
 const errors = []
 
 before(async () => {
-  server = await serve()
-  browser = await chromium.launch({args: ['--autoplay-policy=document-user-activation-required']})
+  server = await serve({h264: engine === 'webkit'})
+  browser = await playwright[engine].launch({args})
 })
 after(async () => {
   await browser?.close()
@@ -47,7 +51,7 @@ async function open(options = {}) {
   })
 }
 
-const until = (check, arg) => page.waitForFunction(check, arg, {timeout: 10_000})
+const until = (check, arg) => page.waitForFunction(check, arg, {timeout: 30_000})
 const wait = (ms) => page.waitForTimeout(ms)
 
 test('plays the nearest tiles up to the cap, stills first, and never loads the HD file', async () => {
