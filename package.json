@@ -1,0 +1,58 @@
+{
+  "name": "praxiloop",
+  "version": "0.0.0",
+  "description": "Plays many short looping videos at once, smoothly: preloading, bandwidth, play caps, HD and synced sound.",
+  "keywords": [
+    "video",
+    "video-player",
+    "loop",
+    "autoplay",
+    "preload",
+    "gallery",
+    "grid",
+    "webgl",
+    "web-audio",
+    "sanity",
+    "nuxt",
+    "nextjs",
+    "react",
+    "vue"
+  ],
+  "homepage": "https://github.com/benitodotcool/praxiloop#readme",
+  "bugs": "https://github.com/benitodotcool/praxiloop/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/benitodotcool/praxiloop.git"
+  },
+  "license": "MIT",
+  "author": "Brun Network® (https://brun.network)",
+  "sideEffects": false,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "rm -rf dist && tsc",
+    "demo": "npm run build && node demo/serve.js",
+    "test": "node --test \"test/*.test.js\"",
+    "test:browser": "npm run build && node --test \"test/browser/*.test.js\"",
+    "check": "tsc --noEmit && npm test && npm run test:browser && publint --strict && attw --pack --profile esm-only",
+    "prepack": "npm run build"
+  },
+  "devDependencies": {
+    "@arethetypeswrong/cli": "^0.18.5",
+    "playwright": "1.63.0",
+    "publint": "^0.3.25",
+    "typescript": "^7.0.2"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
