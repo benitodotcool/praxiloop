@@ -1,4 +1,4 @@
-# How praxiloop works
+# How praxi works
 
 One loop runs per animation frame. Each frame decides what plays. Every 120 ms, it also makes a plan: what to download, and which tiles hold a decoder.
 

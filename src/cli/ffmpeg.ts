@@ -59,7 +59,7 @@ async function systemPrograms(): Promise<Programs | null> {
   }
 }
 
-/** The ones of the npm package, looked for next to praxiloop, then in the project. Null when it is not installed. */
+/** The ones of the npm package, looked for next to praxi, then in the project. Null when it is not installed. */
 function packagePrograms(): Programs | null {
   for (const from of [import.meta.url, join(process.cwd(), 'package.json')]) {
     const require = createRequire(from)
