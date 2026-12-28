@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict'
 import {after, afterEach, before, test} from 'node:test'
+import {fileURLToPath} from 'node:url'
 import {build} from 'esbuild'
 import * as playwright from 'playwright'
 
 import {serve} from './server.js'
 
 const engine = process.env.BROWSER ?? 'chromium'
-const ROOT = new URL('../..', import.meta.url).pathname
+const ROOT = fileURLToPath(new URL('../..', import.meta.url))
 
 let browser, server, page
 const errors = []

@@ -4,10 +4,11 @@ import {mkdtemp, readdir, readFile, rm, writeFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {after, before, test} from 'node:test'
+import {fileURLToPath} from 'node:url'
 import {promisify} from 'node:util'
 
 const exec = promisify(execFile)
-const BIN = new URL('../../src/cli/bin.ts', import.meta.url).pathname
+const BIN = fileURLToPath(new URL('../../src/cli/bin.ts', import.meta.url))
 const skip = spawnSync('ffmpeg', ['-version']).error ? 'ffmpeg is not installed' : false
 
 let folder
