@@ -204,13 +204,16 @@ export function createPlayer(options: PlayerOptions = {}): Player {
     return playable(clip, files.fileOf(widest.url, 'hd'))
   }
 
+  /** A still follows the video over it: without a video, it covers the tile. */
+  const stillWidth = (source: {width: number} | undefined, width: number) =>
+    source?.width ?? Math.ceil(width * Math.min(devicePixelRatio || 1, 2))
+
   /** Picks the files of a tile for its size. They hold still while its video is attached. */
   function chooseFiles(slot: Slot) {
     if (slot.src) return
     const source = chooseSource(slot.clip, slot.width)
-    if (!source) return
-    slot.file = videoFile(slot.clip, source.url)
-    slot.poster = posterFile(slot.clip, slot.startAt, source.width, !slot.element)
+    slot.file = source ? videoFile(slot.clip, source.url) : null
+    slot.poster = posterFile(slot.clip, slot.startAt, stillWidth(source, slot.width), !slot.element)
   }
 
   /** Reads where the tiles with an element are. */
@@ -257,7 +260,7 @@ export function createPlayer(options: PlayerOptions = {}): Player {
     if (voice) allowed.add(voice)
     // A tile held on its still, by the cap or by the page, is done waiting: it must not hold back the videos coming in.
     const settled = (slot: Slot) =>
-      slot.paused || (still && slot.auto) || !allowed.has(slot) || slot.painted || slot.phase === 'failed' || slot.file?.state === 'failed'
+      !slot.file || slot.paused || (still && slot.auto) || !allowed.has(slot) || slot.painted || slot.phase === 'failed' || slot.file?.state === 'failed'
     ready = visible.every(settled)
     posters = visible.every(({poster}) => !poster || poster.state === 'ready' || poster.state === 'failed')
 
@@ -295,8 +298,8 @@ export function createPlayer(options: PlayerOptions = {}): Player {
     const drawn = [...slots].some((slot) => !slot.element)
     next.clips.forEach((clip, n) => {
       const source = chooseSource(clip, lastWidth)
+      need(posterFile(clip, 0, stillWidth(source, lastWidth), drawn), TIER.nextPoster, n)
       if (!source) return
-      need(posterFile(clip, 0, source.width, drawn), TIER.nextPoster, n)
       if (!still && next.video) need(videoFile(clip, source.url), TIER.nextVideo, n)
       if (next.hd && files.speed > FAST_LINK) need(hdFile(clip), TIER.nextHd, n)
     })
@@ -587,6 +590,8 @@ export function createPlayer(options: PlayerOptions = {}): Player {
         if (slot.over) slot.paused = slot.over = false
         slot.poster = slot.file = null
         slot.image?.removeAttribute('src')
+        // A still already in memory shows at once.
+        if (slot.visibility !== 'hidden') chooseFiles(slot)
         replan()
       },
       remove() {

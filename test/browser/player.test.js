@@ -275,6 +275,28 @@ test('gives the frames of a tile drawn on a canvas', async () => {
   await until(() => !tile.playing)
 })
 
+test('shows a photo among the videos, and a still in memory at once', async () => {
+  await page.evaluate(() => {
+    window.widths = []
+    window.player = createPlayer({posterUrl: (url, width) => (widths.push(width), url)})
+    const photo = {id: 'photo', sources: [], posters: [{time: 0, url: '/media/2.jpg?photo'}]}
+    window.tile = player.add(photo, {width: 100})
+    window.other = player.add(clipOf(0), {width: 100})
+    for (const placed of [tile, other]) placed.place({visibility: 'visible'})
+    player.preload([{...photo, id: 'next', posters: [{time: 0, url: '/media/0.jpg?next'}]}])
+  })
+  await until(() => player.state.ready && tile.frame?.type === 'poster' && other.playing)
+  assert.ok(await page.evaluate(() => widths.includes(Math.ceil(100 * Math.min(devicePixelRatio, 2)))))
+  await until(() => player.state.loading === 0)
+  assert.ok(server.requests.includes('0.jpg?next'))
+  // Read in the same task: a canvas would otherwise draw an empty tile for a frame.
+  const type = await page.evaluate(() => {
+    tile.load({id: 'next', sources: [], posters: [{time: 0, url: '/media/0.jpg?next'}]})
+    return tile.frame?.type
+  })
+  assert.equal(type, 'poster')
+})
+
 test('pauses while the page moves, and pauses the others behind a tile shown alone', async () => {
   await page.evaluate(() => {
     window.player = createPlayer({adaptive: false})
