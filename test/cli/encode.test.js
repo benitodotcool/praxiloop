@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {execFile, spawnSync} from 'node:child_process'
-import {mkdtemp, readdir, readFile, rm, writeFile} from 'node:fs/promises'
+import {mkdtemp, readdir, readFile, rm, stat, writeFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {after, before, test} from 'node:test'
@@ -109,6 +109,35 @@ test('works without ffmpeg on the computer, with the npm package', {skip}, async
   assert.match(missing.output, /No ffmpeg found\. To use --ffmpeg system/)
   const [a, b] = await Promise.all([clips('system/clips.json'), clips('npm/clips.json')])
   assert.deepEqual(JSON.parse(JSON.stringify(b).replaceAll('/npm/', '/system/')), a)
+})
+
+test('keeps the frame rate and the loudness of the source, without stills, when asked', {skip}, async () => {
+  const own = ['--fps', 'source', '--posters', 'none', '--keyframes', '1', '--no-loudness']
+  const {code, output} = await praxi('encode', 'in/2 Été.mp4', '--out', 'own', '--widths', '96', ...own)
+  assert.equal(code, 0, output)
+  const [clip] = await clips('own/clips.json')
+  assert.deepEqual(clip.posters, [])
+  const video = await ffprobe('own/2-ete/96.mp4', '-show_streams', '-show_entries', 'packet=pts_time,flags')
+  assert.equal(video.streams[0].avg_frame_rate, '25/1')
+  const keys = video.packets.filter(({flags}) => flags.startsWith('K')).map(({pts_time}) => Number(pts_time))
+  for (const time of [0, 1, 2, 3, 4]) assert.ok(keys.includes(time), `a key frame at ${time} s`)
+  const loudness = async (file) => {
+    const {stderr} = await exec('ffmpeg', ['-i', join(folder, file), '-vn', '-af', 'ebur128', '-f', 'null', '-'])
+    return Number(/Integrated loudness:\s+I:\s+(\S+) LUFS/.exec(stderr)[1])
+  }
+  const [before, after] = await Promise.all([loudness('in/2 Été.mp4'), loudness('own/2-ete/audio.m4a')])
+  assert.ok(Math.abs(before - after) < 1, `${before} LUFS, then ${after} LUFS`)
+})
+
+test('keeps every video under the size asked, up to the width of the source', {skip}, async () => {
+  const {code, output} = await praxi('encode', 'in/2 Été.mp4', '--out', 'small', '--widths', '96,200,300,source', '--max-size', '0.1')
+  assert.equal(code, 0, output)
+  const [clip] = await clips('small/clips.json')
+  assert.deepEqual(clip.sources.map(({width}) => width), [96, 200, 300, 480])
+  for (const {width} of clip.sources) {
+    const {size} = await stat(join(folder, `small/2-ete/${width}.mp4`))
+    assert.ok(size <= 1e5, `${width}: ${size} bytes`)
+  }
 })
 
 test('a later run adds to the list, and replaces a clip done again', {skip}, async () => {

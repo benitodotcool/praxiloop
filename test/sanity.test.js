@@ -10,7 +10,7 @@ const dataset = [
   {
     _id: 'series',
     video: {
-      _type: 'videoLoop',
+      _type: 'praxi.video',
       duration: 4,
       width: 720,
       height: 900,
@@ -21,7 +21,7 @@ const dataset = [
       posters: [{time: 0, image: asset('image-0-webp')}],
       audio: asset('file-sound-m4a'),
     },
-    empty: {_type: 'videoLoop'},
+    empty: {_type: 'praxi.video'},
   },
 ]
 const query = async (groq) => (await evaluate(parse(groq), {dataset})).get()

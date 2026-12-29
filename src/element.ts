@@ -3,7 +3,7 @@ import type {Clip, Player, PlayerOptions, Tile} from './types.ts'
 
 let player: Player | null = null
 
-/** The player every `<video-loop>` of the page shares. The options count on the first call only. */
+/** The player every `<praxi-video>` of the page shares. The options count on the first call only. */
 export function getPlayer(options?: PlayerOptions): Player {
   return (player ??= createPlayer(options))
 }
@@ -21,14 +21,20 @@ function readClip(element: Element): Clip | null {
   const posters = numbered(element, 'poster-').map(({number, url}) => ({time: number, url}))
   const poster = element.getAttribute('poster')
   if (poster) posters.unshift({time: 0, url: poster})
-  return {id: element.id || sources[0]!.url, sources, posters, audio: element.getAttribute('audio')}
+  return {
+    id: element.id || sources[0]!.url,
+    sources,
+    posters,
+    audio: element.getAttribute('audio'),
+    duration: Number(element.getAttribute('duration')) || null,
+  }
 }
 
 // The class extends HTMLElement, which a server does not have.
 const Base = (globalThis.HTMLElement ?? class {}) as typeof HTMLElement
 
-/** `<video-loop src-360="a-360.mp4" src-720="a-720.mp4" poster="a.webp" audio="a.m4a">` */
-export class VideoLoopElement extends Base {
+/** `<praxi-video src-360="a-360.mp4" src-720="a-720.mp4" poster="a.webp" audio="a.m4a">`, and `autoplay`, `loop`, `muted`, `controls`. */
+export class PraxiVideoElement extends Base {
   #clip: Clip | null = null
   #tile: Tile | null = null
 
@@ -72,17 +78,29 @@ export class VideoLoopElement extends Base {
   #show() {
     this.#tile?.remove()
     const {clip} = this
-    this.#tile = clip && getPlayer().add(clip, {element: this, startAt: this.#startAt})
+    if (!clip) return void (this.#tile = null)
+    this.#tile = getPlayer().add(clip, {
+      element: this,
+      startAt: this.#startAt,
+      // Left out rather than false, so the defaults given to `getPlayer` stand.
+      autoplay: this.hasAttribute('autoplay') || undefined,
+      loop: this.hasAttribute('loop') || undefined,
+      muted: this.hasAttribute('muted') || undefined,
+      controls: this.hasAttribute('controls') || undefined,
+      preload: this.getAttribute('preload') === 'none' ? false : undefined,
+    })
+    for (const type of ['play', 'pause', 'ended'] as const)
+      this.#tile.on(type, () => this.dispatchEvent(new Event(type)))
   }
 }
 
 declare global {
   interface HTMLElementTagNameMap {
-    'video-loop': VideoLoopElement
+    'praxi-video': PraxiVideoElement
   }
 }
 
-if (globalThis.customElements && !customElements.get('video-loop'))
-  customElements.define('video-loop', VideoLoopElement)
+if (globalThis.customElements && !customElements.get('praxi-video'))
+  customElements.define('praxi-video', PraxiVideoElement)
 
 export type * from './types.ts'

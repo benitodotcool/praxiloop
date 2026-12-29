@@ -2,6 +2,7 @@
 import {availableParallelism} from 'node:os'
 import {parseArgs} from 'node:util'
 
+import {QUALITY} from './recipe.ts'
 import type {Settings} from './recipe.ts'
 
 export const HELP = `praxi encode <videos or folders...> [options]
@@ -11,11 +12,17 @@ Needs ffmpeg: the one of this computer, or the one of the npm package ffmpeg-ffp
 
   --out <folder>       Where the files go                         (default: clips)
   --base <url>         Put before every URL of clips.json         (default: /<out>)
-  --widths <list>      Widths of the video, the widest for HD     (default: 360,540,720)
+  --widths <list>      Widths of the video, as many as you want.
+                       source is the one of the video             (default: 360,540,720)
+  --quality <level>    low, medium, high, or a CRF from 0 to 51   (default: medium)
+  --max-size <MB>      The most each video file may weigh         (default: no limit)
   --ratio <w:h>        Crops around the centre, such as 4:5       (default: no crop)
-  --posters <list>     Seconds of the stills                      (default: 0,2,4)
-  --fps <number>       Frames per second                          (default: 30)
+  --posters <list>     Seconds of the stills, or none             (default: 0,2,4)
+  --fps <number>       Frames per second, or source               (default: 30)
+  --keyframes <number> Seconds between two key frames             (default: 2)
+  --audio-bitrate <n>  Kilobits per second of the sound           (default: 160)
   --no-audio           Leaves the sound out
+  --no-loudness        Keeps the loudness of the source
   --jobs <number>      Videos encoded at once                     (default: half the processors)
   --ffmpeg <which>     system: the one of this computer. npm: the one of the package
                                                                   (default: system, then npm)
@@ -62,6 +69,18 @@ function originOf(value: string): Origin {
   return value
 }
 
+function widthsOf(value: string) {
+  const parts = value.split(',').map((part) => (part.trim() === 'source' ? 'Infinity' : part))
+  return parts.map((part) =>
+    part === 'Infinity' ? Infinity : number('widths', part, (n) => isWhole(n) && n >= 16),
+  )
+}
+
+function qualityOf(value: string) {
+  if (Object.hasOwn(QUALITY, value)) return QUALITY[value as keyof typeof QUALITY]
+  return number('quality', value, (n) => n >= 0 && n <= 51)
+}
+
 const isWhole = (n: number) => Number.isInteger(n) && n > 0
 
 /** Reads the arguments. Returns null when the help is asked for. */
@@ -75,9 +94,14 @@ export function readCommand(argv: string[]): Command | null {
         'out': {type: 'string', default: 'clips'},
         'base': {type: 'string'},
         'widths': {type: 'string', default: '360,540,720'},
+        'quality': {type: 'string', default: 'medium'},
+        'max-size': {type: 'string'},
+        'audio-bitrate': {type: 'string', default: '160'},
         'ratio': {type: 'string'},
         'posters': {type: 'string', default: '0,2,4'},
         'fps': {type: 'string', default: '30'},
+        'keyframes': {type: 'string', default: '2'},
+        'no-loudness': {type: 'boolean', default: false},
         'no-audio': {type: 'boolean', default: false},
         'jobs': {type: 'string'},
         'ffmpeg': {type: 'string'},
@@ -100,11 +124,16 @@ export function readCommand(argv: string[]): Command | null {
     jobs: values.jobs ? number('jobs', values.jobs, isWhole) : Math.max(1, Math.floor(availableParallelism() / 2)),
     origin: values.ffmpeg === undefined ? null : originOf(values.ffmpeg),
     settings: {
-      widths: numbers('widths', values.widths, (n) => isWhole(n) && n >= 16),
+      widths: widthsOf(values.widths),
+      quality: qualityOf(values.quality),
+      maxSize: values['max-size'] ? number('max-size', values['max-size'], (n) => n > 0) * 1e6 : null,
+      audioBitrate: number('audio-bitrate', values['audio-bitrate'], (n) => n >= 8 && n <= 512),
       ratio: values.ratio ? ratioOf(values.ratio) : null,
-      fps: number('fps', values.fps, (n) => n > 0 && n <= 120),
-      posters: numbers('posters', values.posters, (n) => n >= 0),
+      fps: values.fps === 'source' ? null : number('fps', values.fps, (n) => n > 0 && n <= 120),
+      posters: values.posters === 'none' ? [] : numbers('posters', values.posters, (n) => n >= 0),
+      keyframes: number('keyframes', values.keyframes, (n) => n > 0),
       audio: !values['no-audio'],
+      loudness: !values['no-loudness'],
     },
   }
 }

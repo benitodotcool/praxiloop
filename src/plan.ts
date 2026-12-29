@@ -1,4 +1,4 @@
-import type {Clip, PerPointer} from './types.ts'
+import type {Clip, PerPointer, SourceContext} from './types.ts'
 
 /** Download order. The lower goes first; inside a tier, the nearest tile does. */
 export const TIER = {
@@ -25,13 +25,16 @@ const byWidth = (clip: Clip) => [...clip.sources].sort((a, b) => a.width - b.wid
 /** The widest source: what a focused tile upgrades to. */
 export const hdSource = (clip: Clip) => byWidth(clip).at(-1)
 
-/** The smallest source that covers a tile. The widest is left to HD, when there is HD. */
-export function tileSource(
+/** Bytes per second (2 Mb/s) under which a tile gets the smallest source. */
+const SLOW_LINK = 250e3
+
+/** The smallest source that covers a tile, or simply the smallest on a slow link. The widest is left to HD. */
+export function pickSource(
   clip: Clip,
-  {width, pixelRatio, saveData, hd}: {width: number; pixelRatio: number; saveData: boolean; hd: boolean},
-) {
+  {width, pixelRatio, saveData, speed, hd}: SourceContext,
+): Clip['sources'][number] | undefined {
   const sources = byWidth(clip)
-  if (saveData) return sources[0]
+  if (saveData || (speed > 0 && speed < SLOW_LINK)) return sources[0]
   const usable = hd && sources.length > 1 ? sources.slice(0, -1) : sources
   // Past 2x a moving tile gains little, and a source slightly short of the tile does not show.
   const need = width * Math.min(pixelRatio, 2) * 0.85

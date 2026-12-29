@@ -1,13 +1,25 @@
 /** The rules of an encode, as pure functions: sizes, bitrates and the arguments of ffmpeg. */
 
 export interface Settings {
+  /** Infinity is the width of the source. */
   widths: number[]
+  /** CRF of the renditions: the lower, the finer. The widest gets 3 less, as it is seen large. */
+  quality: number
+  /** Bytes a rendition may weigh, or null. */
+  maxSize: number | null
+  /** Kilobits per second of the sound. */
+  audioBitrate: number
   /** Width over height of the centred crop, or null to keep the whole picture. */
   ratio: number | null
-  fps: number
-  /** Seconds of the stills. A key frame is forced on each, so a tile starts on the still it shows. */
+  /** Null: the rate of the source. */
+  fps: number | null
+  /** Seconds of the stills, or none. A key frame is forced on each, so a tile starts on the still it shows. */
   posters: number[]
+  /** Seconds between two key frames: closer ones make seeks quicker and files heavier. */
+  keyframes: number
   audio: boolean
+  /** Brings every sound to one loudness. */
+  loudness: boolean
 }
 
 /** What ffprobe says of a source. */
@@ -17,6 +29,7 @@ export interface Probe {
   height: number
   squarePixels: boolean
   duration: number
+  fps: number
   hasAudio: boolean
   hdr: boolean
   /** Standard definition colours, to convert to the HD ones every rendition is tagged with. */
@@ -28,12 +41,10 @@ export interface Size {
   height: number
 }
 
-const KEYFRAME_S = 2
 const SAMPLE_RATE = 48_000
 /** Bits per second and per pixel of the picture: about 600 kb/s at 360x450, 2.4 Mb/s at 720x900. */
 const BITS_PER_PIXEL = 3.7
-/** Quality of the widest rendition, seen large, and of the others. */
-const CRF = {widest: 24, tile: 27}
+export const QUALITY = {low: 31, medium: 27, high: 23}
 
 const even = (value: number) => Math.max(2, Math.round(value / 2) * 2)
 const evenFloor = (value: number) => Math.max(2, Math.floor(value / 2) * 2)
@@ -54,11 +65,23 @@ export function renditionsOf(crop: Size, widths: number[]): Size[] {
     .map((width) => ({width, height: even((width * crop.height) / crop.width)}))
 }
 
-export const bitrateOf = ({width, height}: Size) =>
-  `${Math.max(1, Math.round((width * height * BITS_PER_PIXEL) / 100_000)) * 100}k`
+/** The highest rate of a rendition: it follows the size and the quality, and keeps the file under `maxSize`. */
+export function bitrateOf(
+  {width, height}: Size,
+  {quality, maxSize}: Pick<Settings, 'quality' | 'maxSize'>,
+  duration: number,
+): string {
+  // Six CRF points halve or double the weight.
+  const bits = width * height * BITS_PER_PIXEL * 2 ** ((QUALITY.medium - quality) / 6)
+  const usual = Math.max(1, Math.round(bits / 100_000)) * 100
+  // One second more for the buffer the encoder may fill, and 3 % for the container.
+  const most = maxSize ? Math.floor((maxSize * 8 * 0.97) / (duration + 1) / 1000) : Infinity
+  return `${Math.max(1, Math.min(usual, most))}k`
+}
 
-/** The poster times that exist in the clip: always one. */
+/** The poster times that exist in the clip: always one, unless none is asked for. */
 export function posterTimes(times: number[], duration: number, fps: number): number[] {
+  if (!times.length) return []
   const inside = [...new Set(times)].filter((time) => time <= duration - 1 / fps).sort((a, b) => a - b)
   return inside.length ? inside : [0]
 }
@@ -80,24 +103,26 @@ export function videoArgs(
     times: number[]
   },
 ): string[] {
+  const fps = settings.fps ?? probe.fps
   const colours = probe.bt601 ? ':in_color_matrix=bt601:out_color_matrix=bt709' : ''
   const filters = [
     ...(probe.squarePixels ? [] : [`scale=${probe.width}:${probe.height}`, 'setsar=1']),
     `crop=${crop.width}:${crop.height}`,
-    `fps=${settings.fps}`,
+    `fps=${fps}`,
     `scale=${size.width}:${size.height}:flags=lanczos${colours}`,
     ...(toneMap ? [TONE_MAP] : []),
     'format=yuv420p',
     `setparams=${BT709}`,
   ]
-  const rate = bitrateOf(size)
+  const rate = bitrateOf(size, settings, probe.duration)
   return [
     ...['-i', source, '-map', '0:V:0', '-an', '-vf', filters.join(',')],
     // The source's metadata can hold the position of the phone.
     ...['-map_metadata', '-1', '-map_chapters', '-1'],
     ...['-c:v', 'libx264', '-preset', 'slow', '-profile:v', 'high'],
-    ...['-crf', String(widest ? CRF.widest : CRF.tile), '-maxrate', rate, '-bufsize', rate],
-    ...['-g', String(Math.round(settings.fps * KEYFRAME_S)), '-force_key_frames', times.join(',')],
+    ...['-crf', String(Math.max(0, settings.quality - (widest ? 3 : 0))), '-maxrate', rate, '-bufsize', rate],
+    ...['-g', String(Math.max(1, Math.round(fps * settings.keyframes)))],
+    ...(times.length ? ['-force_key_frames', times.join(',')] : []),
     ...['-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709'],
     ...['-movflags', '+faststart', target],
   ]
@@ -125,13 +150,13 @@ export function stillArgs(video: string, target: string, time: number, format: S
 }
 
 /**
- * The sound, brought to one loudness and cut to the length of the video. The cut counts samples, not seconds:
+ * The sound, brought to one loudness if asked, and cut to the length of the video. The cut counts samples, not seconds:
  * loudnorm shifts its timestamps, so a cut by time comes out short.
  */
-export function audioArgs(source: string, target: string, duration: number): string[] {
+export function audioArgs(source: string, target: string, duration: number, settings: Settings): string[] {
   const samples = Math.round(duration * SAMPLE_RATE)
   const filters = [
-    'loudnorm=I=-16:TP=-1.5:LRA=11',
+    ...(settings.loudness ? ['loudnorm=I=-16:TP=-1.5:LRA=11'] : []),
     `aresample=${SAMPLE_RATE}`,
     'asetpts=N/SR/TB',
     'apad',
@@ -140,7 +165,7 @@ export function audioArgs(source: string, target: string, duration: number): str
   return [
     ...['-i', source, '-map', '0:a:0', '-vn', '-af', filters.join(',')],
     ...['-map_metadata', '-1', '-map_chapters', '-1'],
-    ...['-c:a', 'aac', '-b:a', '160k', '-ac', '2', '-movflags', '+faststart', target],
+    ...['-c:a', 'aac', '-b:a', `${settings.audioBitrate}k`, '-ac', '2', '-movflags', '+faststart', target],
   ]
 }
 
