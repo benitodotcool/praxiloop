@@ -4,7 +4,7 @@
 
 praxi splits a video into light files: the picture in as many sizes as you want, a few stills, and the sound. Its player shows a still at once, then loads the file that fits the screen and the connection, and switches to a finer one without a cut. It looks and behaves like any video player, and your files stay plain files, on any host.
 
-> **Status: in development.** Not on npm yet. The player, its Vue, Nuxt, React and HTML entries and the CLI below work. The player and its controls have been tried on an iPhone, alone and on a real site; long videos have not yet.
+> **Status: 0.x.** Names and options may still change from one minor version to the next, and the [changelog](https://github.com/brun-network/praxi/blob/main/CHANGELOG.md) says when. Tried on an iPhone, alone and on a real site; videos over 30 s have not been tried there yet.
 
 - **You choose the files**: how many sizes, which ones, their quality, their weight. Make them with [the CLI](#make-them-with-one-command), with [sanity-plugin-praxi](https://github.com/brun-network/sanity-plugin-praxi), or your own way.
 - **A standard player**: play, pause, seek, sound, full screen, loop or autoplay if you ask. Use its controls, restyle them, or [draw your own](#draw-your-own-controls).

@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-29
+
 ### Added
 
 - `createPlayer`: the source that fits, download order, play and decoder caps, memory budget, HD on the focused tile, synced sound, for DOM elements or for a canvas.

@@ -1,6 +1,6 @@
 {
   "name": "@brun-network/praxi",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Video on your site, without streaming. Split a video into light files, and play the right one with a standard player.",
   "keywords": [
     "video",
