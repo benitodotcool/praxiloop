@@ -1,4 +1,4 @@
-import {createVideo, HAVE_CURRENT_DATA, release, whenPainted} from './decoder.ts'
+import {atItsEnd, createVideo, HAVE_CURRENT_DATA, release, whenPainted} from './decoder.ts'
 import type {Decoder, Slot} from './decoder.ts'
 import type {MediaFile} from './files.ts'
 
@@ -63,6 +63,7 @@ export function createHd(decoder: Decoder, ended: (slot: Slot) => void) {
     const held = document.hidden || slot.paused
     if (held === video.paused || current.resuming) return
     if (held) return video.pause()
+    if (atItsEnd(video)) return
     // One try per pause: a refusal hands the time back to the tile instead of being asked again every frame.
     current.resuming = true
     video.play().then(

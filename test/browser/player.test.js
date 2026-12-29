@@ -433,6 +433,35 @@ test('plays a video once, in HD or not, and again when asked', async () => {
   }
 })
 
+test('holds the last frame when the browser is slow to say a video ended', async () => {
+  await page.evaluate(() => {
+    window.late = (event) => {
+      if (!event.isTrusted) return
+      event.stopImmediatePropagation()
+      setTimeout(() => event.target.dispatchEvent(new Event('ended')), 300)
+    }
+    document.addEventListener('ended', late, true)
+  })
+  for (const hd of [false, true]) {
+    await page.evaluate((sharp) => {
+      window.player?.destroy()
+      document.querySelector('main').replaceChildren()
+      window.player = createPlayer({adaptive: false})
+      window.tile = player.add(clipOf(0), {element: box(), loop: false})
+      window.ends = 0
+      tile.on('ended', () => ends++)
+      if (sharp) player.focus(tile)
+    }, hd)
+    if (hd) await until(() => tile.frame?.width === 320)
+    await until(() => ends === 1)
+    const time = await page.evaluate(() => tile.currentTime)
+    assert.ok(time > 3.8, `${hd ? 'HD' : 'tile'} held at ${time}`)
+    await page.evaluate(() => tile.play({focus: false}))
+    await until(() => tile.playing && tile.currentTime > 0.2 && tile.currentTime < 3)
+  }
+  await page.evaluate(() => document.removeEventListener('ended', late, true))
+})
+
 test('picks up a video that plays once where it left it', async () => {
   await page.evaluate(() => {
     window.player = createPlayer({adaptive: false, maxDecoders: 1, maxPlaying: 1})
