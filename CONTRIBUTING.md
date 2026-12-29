@@ -48,3 +48,13 @@ Maintainers only. Versions follow [Semantic Versioning](https://semver.org). Whi
 1. Move the `Unreleased` notes of `CHANGELOG.md` under the new version.
 2. `npm version patch|minor|major -m "chore(release): v%s"`.
 3. `git push --follow-tags`. The `Publish` workflow tests, publishes to npm and creates the GitHub release.
+
+### The first release
+
+npm only trusts a workflow for a package that already exists, so the first version is published from a computer:
+
+1. Steps 1 and 2 above, on an up to date `main` with green CI. Remove the "Not on npm yet" note of `README.md` too.
+2. `npm login`, then `npm publish --access public`. npm asks for the second factor.
+3. `git push --follow-tags`: the workflow sees the version on npm, skips the publish and creates the GitHub release.
+
+Then, right before the second release, in the package's settings on npmjs.com, add a **Trusted Publisher**: GitHub Actions, organization `brun-network`, repository `praxi`, workflow `publish.yml`, and allow `npm publish` (only `npm stage publish` is by default). It expires if nothing is published within two days.
