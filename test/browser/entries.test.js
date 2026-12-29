@@ -63,9 +63,10 @@ async function behaves() {
   await until(() => [...document.querySelectorAll('video')].some((video) => !video.paused && video.videoWidth === 320))
   assert.ok(server.requests.includes('320.webm?1'))
   await page.evaluate(() => loops.tile('0').pause())
-  await until(() => loops.playing() === 2)
+  // Not a count: the clip that plays once may end meanwhile on a slow machine.
+  await until(() => !loops.tile('0').playing && loops.tile('1').playing)
   await page.evaluate(() => loops.tile('0').play())
-  await until(() => loops.playing() === 3)
+  await until(() => loops.tile('0').playing)
   await page.evaluate(() => (loops.tile('2').currentTime = 3.5))
   await until(() => window.ended === 1 && loops.tile('2').paused)
   await page.evaluate(() => loops.show([4, 2]))
