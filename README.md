@@ -4,7 +4,7 @@
 
 praxi splits a video into light files: the picture in as many sizes as you want, a few stills, and the sound. Its player shows a still at once, then loads the file that fits the screen and the connection, and switches to a finer one without a cut. It looks and behaves like any video player, and your files stay plain files, on any host.
 
-> **Status: in development.** Not on npm yet. The player, its Vue, Nuxt, React and HTML entries and the CLI below work. The player and its controls have been tried on an iPhone; long videos have not yet.
+> **Status: in development.** Not on npm yet. The player, its Vue, Nuxt, React and HTML entries and the CLI below work. The player and its controls have been tried on an iPhone, alone and on a real site; long videos have not yet.
 
 - **You choose the files**: how many sizes, which ones, their quality, their weight. Make them with [the CLI](#make-them-with-one-command), with [sanity-plugin-praxi](https://github.com/brun-network/sanity-plugin-praxi), or your own way.
 - **A standard player**: play, pause, seek, sound, full screen, loop or autoplay if you ask. Use its controls, restyle them, or [draw your own](#draw-your-own-controls).
@@ -17,6 +17,10 @@ praxi splits a video into light files: the picture in as many sizes as you want,
 A streaming service cuts a video into hundreds of segments of a few seconds, and changes quality from one to the next. praxi keeps one whole file per size, and changes file. That needs no service, no playlist and no special server, and suits videos from a few seconds to a few minutes. For films or live video, use HLS.
 
 ## Quick start
+
+```sh
+npm install praxi
+```
 
 ```ts
 import {createPlayer} from 'praxi'
