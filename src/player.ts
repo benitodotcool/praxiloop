@@ -4,15 +4,19 @@ import {createFiles} from './files.ts'
 import type {MediaFile} from './files.ts'
 import {createGovernor} from './governor.ts'
 import {createHd} from './hd.ts'
-import {hdSource, perPointer, pickDownloads, pickReleases, posterAt, rankOf, TIER, tileSource} from './plan.ts'
+import {hdSource, perPointer, pickDownloads, pickReleases, pickSource as smallestSource, posterAt, rankOf, TIER} from './plan.ts'
+import {FIT} from './shared.ts'
 import {createSound} from './sound.ts'
-import type {Clip, Frame, Player, PlayerOptions, PlayerState, PreloadOptions, Tile} from './types.ts'
+import type {Clip, Frame, Player, PlayerOptions, PlayerState, PreloadOptions, Tile, TileOptions} from './types.ts'
 
 const PLAN_MS = 120
 /** Bytes per millisecond (1.5 MB/s) above which the HD files one step away load ahead. */
 const FAST_LINK = 1500
 /** The box an image or a video fills when the player creates it. */
-const FILL = 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover'
+const FILL = `position:absolute;inset:0;width:100%;height:100%;object-fit:${FIT.objectFit};object-position:${FIT.objectPosition}`
+
+const toCentre = ({left, top, width, height}: DOMRect) =>
+  Math.hypot(left + width / 2 - innerWidth / 2, top + height / 2 - innerHeight / 2)
 
 const matches = (query: string) => window.matchMedia(query).matches
 const savesData = () => !!(navigator as Navigator & {connection?: {saveData?: boolean}}).connection?.saveData
@@ -23,18 +27,20 @@ export function createPlayer(options: PlayerOptions = {}): Player {
   const maxDecoders = perPointer(options.maxDecoders, {fine: 24, coarse: 10})
   const maxMemory = perPointer(options.maxMemory, {fine: 150e6, coarse: 60e6})
   const {adaptive = true, hd: useHd = true, reducedMotion = 'respect', posterUrl = (url) => url} = options
+  const {pickSource = smallestSource, distance: distanceOf = toCentre, margin = '50%'} = options
 
   const slots = new Set<Slot>()
   const slotOf = new WeakMap<Tile, Slot>()
   const byElement = new WeakMap<Element, Slot>()
   const listeners = new Set<(state: PlayerState) => void>()
+  const endListeners = new WeakMap<Slot, Set<() => void>>()
   const autoplay: Autoplay = {blocked: false, blockedAt: 0}
   const replan = () => void (planAt = 0)
 
   const files = createFiles(replan)
   const governor = createGovernor()
-  const decoder = createDecoder(autoplay, replan)
-  const hd = createHd(decoder)
+  const decoder = createDecoder(autoplay, replan, ended)
+  const hd = createHd(decoder, ended)
   const sound = createSound((slot) => hd.shown(slot) ?? slot.video, emit)
 
   let page: AbortController | null = null
@@ -49,6 +55,7 @@ export function createPlayer(options: PlayerOptions = {}): Player {
   /** The slots that may play: the nearest ones on screen. */
   let allowed = new Set<Slot>()
   let focused: Slot | null = null
+  let focusHd = false
   let landsAt = 0
   let solo = false
   let soloAt = 0
@@ -91,7 +98,7 @@ export function createPlayer(options: PlayerOptions = {}): Player {
         }
         replan()
       },
-      {rootMargin: '50%'},
+      {rootMargin: margin},
     )
     document.addEventListener(
       'visibilitychange',
@@ -131,7 +138,8 @@ export function createPlayer(options: PlayerOptions = {}): Player {
     autoplay.blocked = false
     sound.gesture(target)
     for (const video of [...[...slots].map((slot) => slot.video), hd.video]) {
-      if (!video?.src || !video.paused || (unlocked.has(video) && !blocked)) continue
+      // Played again, a video at its end would go back to its start.
+      if (!video?.src || !video.paused || video.ended || (unlocked.has(video) && !blocked)) continue
       unlocked.add(video)
       video.play().catch(() => {})
       video.pause()
@@ -150,7 +158,7 @@ export function createPlayer(options: PlayerOptions = {}): Player {
 
   function playingCount() {
     let count = 0
-    for (const slot of slots) if (slot.playing || hd.shown(slot)) count++
+    for (const slot of slots) if (hd.shown(slot) ? !slot.paused : slot.playing) count++
     return count
   }
 
@@ -168,7 +176,8 @@ export function createPlayer(options: PlayerOptions = {}): Player {
   }
 
   function chooseSource(clip: Clip, width: number) {
-    return tileSource(clip, {width, pixelRatio: devicePixelRatio || 1, saveData: savesData(), hd: useHd})
+    const speed = files.speed * 1000
+    return pickSource(clip, {width, pixelRatio: devicePixelRatio || 1, saveData: savesData(), speed, hd: useHd})
   }
 
   function videoFile(clip: Clip, url: string) {
@@ -176,8 +185,10 @@ export function createPlayer(options: PlayerOptions = {}): Player {
     return files.fileOf(url, 'video', fallback === url ? '' : fallback)
   }
 
-  function hdFile(clip: Clip) {
+  /** `held` is the URL its tile already plays: `pickSource` may have given it the widest. */
+  function hdFile(clip: Clip, held = '') {
     const widest = hdSource(clip)
+    if (widest?.url === held) return null
     if (!useHd || !widest || clip.sources.length < 2 || savesData() || !videosOn()) return null
     return files.fileOf(widest.url, 'hd')
   }
@@ -193,7 +204,6 @@ export function createPlayer(options: PlayerOptions = {}): Player {
 
   /** Reads where the tiles with an element are. */
   function measure() {
-    const {innerWidth, innerHeight} = window
     for (const slot of slots) {
       if (!slot.element) continue
       slot.visibility = 'hidden'
@@ -203,10 +213,7 @@ export function createPlayer(options: PlayerOptions = {}): Player {
       const seen = box.right > 0 && box.left < innerWidth && box.bottom > 0 && box.top < innerHeight
       slot.width = box.width
       slot.visibility = seen ? 'visible' : 'near'
-      slot.distance = Math.hypot(
-        box.left + box.width / 2 - innerWidth / 2,
-        box.top + box.height / 2 - innerHeight / 2,
-      )
+      slot.distance = distanceOf(box)
     }
   }
 
@@ -234,11 +241,11 @@ export function createPlayer(options: PlayerOptions = {}): Player {
     left.sort(byDistance)
     lastWidth = visible[0]?.width || lastWidth
 
-    allowed = new Set(visible.slice(0, Math.min(maxPlaying[pointer], governor.cap)))
+    allowed = new Set(visible.filter(({paused}) => !paused).slice(0, Math.min(maxPlaying[pointer], governor.cap)))
     if (focused) allowed.add(focused)
-    // A tile the cap holds on its still is done waiting: it must not hold back the videos coming in.
+    // A tile held on its still, by the cap or by the page, is done waiting: it must not hold back the videos coming in.
     const settled = (slot: Slot) =>
-      !allowed.has(slot) || slot.painted || slot.phase === 'failed' || slot.file?.state === 'failed'
+      slot.paused || !allowed.has(slot) || slot.painted || slot.phase === 'failed' || slot.file?.state === 'failed'
     ready = !videos || visible.every(settled)
     posters = visible.every(({poster}) => !poster || poster.state === 'ready' || poster.state === 'failed')
 
@@ -270,7 +277,7 @@ export function createPlayer(options: PlayerOptions = {}): Player {
       need(slot.poster, TIER.nearPoster, n)
       if (videos && !savesData()) need(slot.file, TIER.nearVideo, n)
     })
-    if (focused) need(hdFile(focused.clip), TIER.focusHd, 0)
+    if (focused && focusHd) need(hdFile(focused.clip, focused.file?.url), TIER.focusHd, 0)
     const drawn = [...slots].some((slot) => !slot.element)
     next.clips.forEach((clip, n) => {
       const source = chooseSource(clip, lastWidth)
@@ -365,6 +372,7 @@ export function createPlayer(options: PlayerOptions = {}): Player {
       const kept = slot === focused || sound.fadingOut(slot)
       const play =
         slot.phase === 'ready' &&
+        !slot.paused &&
         !document.hidden &&
         slot.visibility === 'visible' &&
         (kept || (!alone && !moving && allowed.has(slot))) &&
@@ -373,14 +381,28 @@ export function createPlayer(options: PlayerOptions = {}): Player {
     }
     // The HD copy of a tile whose sound fades out keeps playing until the fade ends.
     const held = [...slots].find((slot) => slot !== focused && hd.holds(slot) && sound.fadingOut(slot))
-    const target = held ?? (focused?.visibility === 'visible' ? focused : null)
-    hd.update(target, target && hdFile(target.clip), held !== undefined || now >= landsAt, now)
+    const target = held ?? (focusHd && focused?.visibility === 'visible' ? focused : null)
+    hd.update(target, target && hdFile(target.clip, target.file?.url), held !== undefined || now >= landsAt, now)
     sound.update(now)
   }
 
   /* Tiles */
 
-  function add(clip: Clip, {element, startAt = 0, width = 0}: Parameters<Player['add']>[1] = {}): Tile {
+  function ended(slot: Slot) {
+    if (slot.paused) return
+    slot.paused = slot.over = true
+    slot.playing = false
+    replan()
+    for (const listener of [...(endListeners.get(slot) ?? [])]) listener()
+  }
+
+  /** The video whose clock counts, or null before the first play: iOS never finishes a seek asked that early. */
+  const clockOf = (slot: Slot) => hd.shown(slot) ?? (slot.ran && slot.aimed ? slot.video : null)
+
+  function add(
+    clip: Clip,
+    {element, startAt = 0, width = 0, loop = true, paused = false}: TileOptions = {},
+  ): Tile {
     start()
     const made: HTMLElement[] = []
     let image: HTMLImageElement | null = null
@@ -408,6 +430,11 @@ export function createPlayer(options: PlayerOptions = {}): Player {
     const slot: Slot = {
       clip,
       startAt,
+      from: startAt,
+      loop,
+      paused,
+      over: false,
+      ran: false,
       element: element ?? null,
       width,
       visibility: 'hidden',
@@ -441,7 +468,44 @@ export function createPlayer(options: PlayerOptions = {}): Player {
         return frameOf(slot)
       },
       get playing() {
-        return slot.playing || !!hd.shown(slot)
+        const copy = hd.shown(slot)
+        return copy ? !copy.paused : slot.playing
+      },
+      get paused() {
+        return slot.paused
+      },
+      get currentTime() {
+        return clockOf(slot)?.currentTime ?? slot.from
+      },
+      set currentTime(time) {
+        const video = clockOf(slot)
+        if (video) video.currentTime = time
+        else {
+          slot.from = time
+          slot.aimed = false
+        }
+      },
+      get duration() {
+        const {duration} = slot.video
+        return Number.isFinite(duration) ? duration : (slot.clip.duration ?? null)
+      },
+      play() {
+        if (!slot.paused) return
+        slot.paused = slot.over = false
+        const video = clockOf(slot)
+        if (video?.ended) video.currentTime = slot.startAt
+        replan()
+      },
+      pause() {
+        slot.over = false
+        if (slot.paused) return
+        slot.paused = true
+        replan()
+      },
+      on(_type, listener) {
+        const heard = endListeners.get(slot) ?? new Set()
+        endListeners.set(slot, heard.add(listener))
+        return () => void heard.delete(listener)
       },
       place({visibility, distance = 0, width: placed}) {
         if (slot.element) throw new Error('praxi: a tile with an element places itself')
@@ -455,10 +519,11 @@ export function createPlayer(options: PlayerOptions = {}): Player {
         const same = nextClip.id === slot.clip.id && from === slot.startAt
         slot.clip = nextClip
         if (same) return
-        slot.startAt = from
         hd.cut(slot)
         sound.cut(slot, false)
         if (slot.src) decoder.detach(slot)
+        slot.startAt = slot.from = from
+        if (slot.over) slot.paused = slot.over = false
         slot.poster = slot.file = null
         slot.image?.removeAttribute('src')
         replan()
@@ -510,7 +575,7 @@ export function createPlayer(options: PlayerOptions = {}): Player {
       moving = value
     },
     add,
-    focus(tile, {fade = 0, solo: alone = false} = {}) {
+    focus(tile, {fade = 0, solo: alone = false, hd: sharp = true, sound: heard = true} = {}) {
       const slot = tile ? (slotOf.get(tile) ?? null) : null
       const target = slot && slots.has(slot) ? slot : null
       const now = performance.now()
@@ -518,7 +583,8 @@ export function createPlayer(options: PlayerOptions = {}): Player {
       solo = alone && target !== null
       if (target !== focused) landsAt = now + fade
       focused = target
-      sound.crossfade(target, fade)
+      focusHd = sharp
+      sound.crossfade(heard ? target : null, fade)
       replan()
     },
     preload(clips: Clip[], {video = true, hd: withHd = false}: PreloadOptions = {}) {

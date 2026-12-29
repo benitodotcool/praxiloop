@@ -6,7 +6,9 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
-- `createPlayer`: download order, play and decoder caps, memory budget, HD on the focused tile, synced sound, for DOM elements or for a canvas.
+- `createPlayer`: the source that fits, download order, play and decoder caps, memory budget, HD on the focused tile, synced sound, for DOM elements or for a canvas.
+- Tiles that play, pause, seek, and loop or not.
+- `pickSource`, `distance` and `margin`: the rules of the player, replaced by those of the page.
 - `praxi/vue`, `praxi/nuxt`, `praxi/react` and `praxi/element`: the player as components, with the still in the server markup.
 - `praxi/sanity`: the GROQ projection of the fields of `sanity-plugin-praxi`, and stills resized by Sanity's CDN.
 - `praxi encode`: makes the MP4s, stills and sound of a folder of videos and lists them in a `clips.json`. It runs the ffmpeg of the computer, or the one of the npm package `ffmpeg-ffprobe-static` (`--ffmpeg system` or `npm`).

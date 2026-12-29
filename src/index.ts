@@ -1,3 +1,4 @@
+export {pickSource} from './plan.ts'
 export {createPlayer} from './player.ts'
 export type {
   Clip,
@@ -9,6 +10,7 @@ export type {
   PlayerOptions,
   PlayerState,
   PreloadOptions,
+  SourceContext,
   Tile,
   TileOptions,
   Visibility,

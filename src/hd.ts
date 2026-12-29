@@ -26,7 +26,7 @@ export const loopDistance = (from: number, to: number, duration: number) =>
   (((to - from) % duration) + duration) % duration
 
 /** The focused tile hands over to its HD file once that one runs in step, so the switch never shows. */
-export function createHd(decoder: Decoder) {
+export function createHd(decoder: Decoder, ended: (slot: Slot) => void) {
   const failed = new Set<string>()
   const stalled = new Set<string>()
   let copy: Copy | null = null
@@ -34,10 +34,13 @@ export function createHd(decoder: Decoder) {
 
   const shown = (slot: Slot) => (copy?.slot === slot && copy.phase === 'shown' ? copy.video : null)
 
+  /** A video that is held, or about to end for good, gives a copy no time to get in step. */
+  const runs = ({paused, loop, video}: Slot) => !paused && (loop || !(video.duration - video.currentTime < 2))
+
   /** Runs once per frame. `file` is null when `slot` must not be in HD. */
   function update(slot: Slot | null, file: MediaFile | null, landed: boolean, now: number) {
     const kept = copy !== null && copy.slot === slot && copy.phase === 'shown'
-    const wanted = slot && file && !failed.has(file.url) && (kept || (slot.src && landed)) ? slot : null
+    const wanted = slot && file && !failed.has(file.url) && (kept || (slot.src && landed && runs(slot))) ? slot : null
     if (copy && (copy.slot !== wanted || copy.url !== file?.url)) drop()
     if (!wanted || !file) return
     if (!copy) {
@@ -54,11 +57,12 @@ export function createHd(decoder: Decoder) {
     if (copy.phase === 'cued') meet(copy)
   }
 
-  /** Keeps a shown copy playing, and pauses it with the page. */
+  /** Keeps a shown copy playing, and pauses it with its tile or the page. */
   function follow(current: Copy) {
-    const {video, url} = current
-    if (document.hidden === video.paused || current.resuming) return
-    if (document.hidden) return video.pause()
+    const {slot, video, url} = current
+    const held = document.hidden || slot.paused
+    if (held === video.paused || current.resuming) return
+    if (held) return video.pause()
     // One try per pause: a refusal hands the time back to the tile instead of being asked again every frame.
     current.resuming = true
     video.play().then(
@@ -104,6 +108,7 @@ export function createHd(decoder: Decoder) {
   function begin(slot: Slot, file: MediaFile) {
     const video = createVideo()
     video.preload = 'auto'
+    video.loop = slot.loop
     const local = file.state === 'ready'
     file.usedAt = performance.now()
     const current: Copy = {
@@ -126,7 +131,7 @@ export function createHd(decoder: Decoder) {
     // A tile not yet sent to its start time is about to jump there: the copy aims at that time, not at 0.
     video.addEventListener('playing', () => {
       if (isCurrent() && current.phase === 'load')
-        aim(current, slot.aimed ? slot.video.currentTime : slot.startAt)
+        aim(current, slot.aimed ? slot.video.currentTime : slot.from)
     })
     const cue = () => {
       if (!isCurrent() || current.phase !== 'seek' || video.seeking) return
@@ -149,6 +154,7 @@ export function createHd(decoder: Decoder) {
       drop()
     }
     video.addEventListener('error', () => give(true))
+    video.addEventListener('ended', () => isCurrent() && current.phase === 'shown' && ended(slot))
     video.addEventListener('waiting', () => {
       if (current.phase !== 'shown') return
       // A loop restart waits a few milliseconds on data: only a clock that stays stopped is a stall.

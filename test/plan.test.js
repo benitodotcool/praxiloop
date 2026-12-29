@@ -4,7 +4,7 @@ import {test} from 'node:test'
 import {createGovernor} from '../src/governor.ts'
 import {loopDistance} from '../src/hd.ts'
 import {createPlayer} from '../src/index.ts'
-import {perPointer, pickDownloads, pickReleases, posterAt, rankOf, TIER, tileSource} from '../src/plan.ts'
+import {perPointer, pickDownloads, pickReleases, posterAt, rankOf, TIER, pickSource} from '../src/plan.ts'
 import {gainIn, gainOut} from '../src/sound.ts'
 
 const clip = {
@@ -13,7 +13,7 @@ const clip = {
   posters: [0, 2].map((time) => ({time, url: `${time}.webp`})),
 }
 const choose = (options) =>
-  tileSource(clip, {width: 200, pixelRatio: 2, saveData: false, hd: true, ...options}).width
+  pickSource(clip, {width: 200, pixelRatio: 2, saveData: false, speed: 0, hd: true, ...options}).width
 
 test('a tile takes the smallest source that covers it', () => {
   assert.equal(choose({width: 200}), 360)
@@ -24,13 +24,24 @@ test('a tile takes the smallest source that covers it', () => {
 test('the widest source is left to HD', () => {
   assert.equal(choose({width: 2000}), 540)
   assert.equal(choose({width: 2000, hd: false}), 720)
-  assert.equal(tileSource({id: 'b', sources: [{width: 720, url: ''}]}, {width: 10, pixelRatio: 1, hd: true}).width, 720)
+  assert.equal(pickSource({id: 'b', sources: [{width: 720, url: ''}]}, {width: 10, pixelRatio: 1, hd: true}).width, 720)
 })
 
-test('the data saver takes the smallest', () => assert.equal(choose({width: 2000, saveData: true}), 360))
+test('a rule of the page can start from the one of the player', () => {
+  const thrifty = (clip, context) => pickSource(clip, {...context, saveData: context.speed < 5e5})
+  const context = {width: 300, pixelRatio: 2, saveData: false, hd: true}
+  assert.equal(thrifty(clip, {...context, speed: 1e5}).width, 360)
+  assert.equal(thrifty(clip, {...context, speed: 1e6}).width, 540)
+})
+
+test('the data saver and a slow link take the smallest', () => {
+  assert.equal(choose({width: 2000, saveData: true}), 360)
+  assert.equal(choose({width: 2000, speed: 1e5}), 360)
+  assert.equal(choose({width: 2000, speed: 1e6}), 540)
+})
 
 test('a clip without sources or stills gives nothing', () => {
-  assert.equal(tileSource({id: 'c', sources: []}, {width: 10, pixelRatio: 1, hd: true}), undefined)
+  assert.equal(pickSource({id: 'c', sources: []}, {width: 10, pixelRatio: 1, hd: true}), undefined)
   assert.equal(posterAt({id: 'c', sources: []}, 0), undefined)
   assert.equal(posterAt(clip, 1).time, 0, 'an unknown time falls back to the first still')
 })

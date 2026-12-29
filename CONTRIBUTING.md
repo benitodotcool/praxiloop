@@ -19,6 +19,7 @@ npm run check          # everything, plus the package lint
 
 - **No runtime dependency.**
 - **Logic only.** No design, no controls, no layout beyond filling the box.
+- **A default, never a wall.** praxi is a part others build with: what a page may want otherwise is an option.
 - **Rules are pure.** What to load and what to drop is decided in `src/plan.ts`, and tested there.
 - **A browser workaround says what it was seen on.** Test on a real iPhone before removing one: Chromium does not show those bugs.
 

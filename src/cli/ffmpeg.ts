@@ -117,6 +117,7 @@ interface ProbeStream {
   width?: number
   height?: number
   sample_aspect_ratio?: string
+  avg_frame_rate?: string
   color_transfer?: string
   color_space?: string
   duration?: string
@@ -134,6 +135,8 @@ export function readProbe(json: string): Probe {
   if (!video?.width || !video.height) throw new Error('There is no video in this file')
   const duration = Number(video.duration ?? format.duration)
   if (!(duration > 0)) throw new Error('The length of this video is unknown')
+  const [frames = 0, seconds = 1] = (video.avg_frame_rate ?? '').split('/').map(Number)
+  const fps = frames / seconds
   const [x = 1, y = 1] = (video.sample_aspect_ratio ?? '1:1').split(':').map((part) => Number(part) || 1)
   const rotation = video.side_data_list?.find((data) => data.rotation !== undefined)?.rotation ?? 0
   const stored = {width: Math.round((video.width * x) / y), height: video.height}
@@ -143,6 +146,7 @@ export function readProbe(json: string): Probe {
     height: turned ? stored.width : stored.height,
     squarePixels: x === y,
     duration,
+    fps: fps > 0 && fps <= 120 ? fps : 30,
     hasAudio: streams.some((stream) => stream.codec_type === 'audio'),
     hdr: video.color_transfer === 'arib-std-b67' || video.color_transfer === 'smpte2084',
     bt601: video.color_space === 'smpte170m' || video.color_space === 'bt470bg',

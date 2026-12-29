@@ -1,17 +1,17 @@
 # praxi
 
-**Many video loops on one page, all smooth.**
+**Split a video into light files, and play the right one.**
 
-A page full of videos stutters, eats bandwidth, and breaks on phones. praxi decides what to load, what to play and when to switch to HD, so a grid of loops feels light on any connection. Your files stay plain MP4s on any host: no streaming service, no dependency, no imposed design.
+praxi splits each video into separate files: the picture in several widths, a few stills, and the sound. Its player then loads the one that fits the size on screen, the device and the connection, and changes it when more detail is worth it. It comes without interface, layout or host, so what you build with it is up to you: a single video, a gallery, a full-screen story, a WebGL canvas.
 
-> **Status: in development.** Not on npm yet. The player, its Vue, Nuxt, React and HTML entries and the CLI below work; it has not been checked on a real iPhone yet.
+> **Status: in development.** Not on npm yet. The player, its Vue, Nuxt, React and HTML entries and the CLI below work. Playback, HD and sound have been tried on an iPhone; pause, seek and videos that play once have not yet.
 
-- **Loads in the right order**: stills on screen, then videos on screen from the centre out, then what is about to come in.
-- **Plays only what it can**: a cap on the videos playing and on the decoders held, lowered while the page drops frames.
-- **Follows the connection**: one video at a time on phones, the smallest files with the data saver on, HD ahead of time on a fast link only.
-- **HD without a cut**: the focused tile switches to its widest file once that one runs in step.
-- **Sound in sync**: a separate file per clip, played on the clock of the video. Videos stay muted, so iOS never refuses them.
-- **DOM or WebGL**: fill an element, or draw the current frame yourself.
+- **Files**: plain MP4s, images and audio, on any host. Make them with [the CLI](#make-them-with-one-command), with [sanity-plugin-praxi](https://github.com/brun-network/sanity-plugin-praxi), or your own way.
+- **Player**: no dependency and no design. Play, pause, seek, loop or not, sound on or off: you draw the buttons.
+- **Rendering**: in an element of the page, or frame by frame on your own canvas.
+- **Rules**: which file to pick, what comes first, how many play at once. Each has a default, and [each can be yours](#change-the-rules).
+
+It suits short videos. Every file is downloaded whole and kept in memory, not streamed in chunks: for a film, use HLS.
 
 ## Quick start
 
@@ -20,23 +20,23 @@ import {createPlayer} from 'praxi'
 
 const player = createPlayer()
 
-for (const element of document.querySelectorAll<HTMLElement>('.tile')) {
-  player.add(
-    {
-      id: 'market',
-      sources: [
-        {width: 360, url: '/market-360.mp4'},
-        {width: 720, url: '/market-720.mp4'},
-      ],
-      posters: [{time: 0, url: '/market.webp'}],
-      audio: '/market.m4a',
-    },
-    {element},
-  )
-}
+const tile = player.add(
+  {
+    id: 'market',
+    sources: [
+      {width: 360, url: '/market-360.mp4'},
+      {width: 720, url: '/market-720.mp4'},
+    ],
+    posters: [{time: 0, url: '/market.webp'}],
+    audio: '/market.m4a',
+  },
+  {element: document.querySelector<HTMLElement>('.video')!},
+)
 ```
 
-Give the elements a size. The player adds an `img` and a `video` that fill them, or uses the ones already there.
+A **clip** is one video and its files. A **tile** is a place where it shows: add as many as you want to one player, they share the downloads and the limits of the device.
+
+Give the element a size. The player adds an `img` and a `video` that fill it, or uses the ones already there. By default a video plays silently and loops while it is on screen; [all of this can change](#play-pause-seek).
 
 ## With your framework
 
@@ -48,44 +48,44 @@ Same player, same options. The components render the still on the server, bring 
 // nuxt.config.ts
 export default defineNuxtConfig({
   modules: ['praxi/nuxt'],
-  videoLoops: {maxPlaying: {coarse: 4}},
+  praxi: {maxPlaying: {coarse: 4}},
 })
 ```
 
 ```vue
 <script setup lang="ts">
-const {sound, setSound, focus} = useVideoLoops()
+const {sound, setSound, focus} = usePraxi()
 </script>
 
 <template>
-  <VideoLoop v-for="clip in clips" :key="clip.id" :clip="clip" class="tile" @click="focus(clip.id)" />
+  <PraxiVideo v-for="clip in clips" :key="clip.id" :clip="clip" class="tile" @click="focus(clip.id)" />
   <button @click="setSound(!sound)">{{ sound ? 'Mute' : 'Unmute' }}</button>
 </template>
 ```
 
-`VideoLoop` and `useVideoLoops` are auto-imported. A config cannot carry a function to the browser, so `posterUrl` is a file here: `posterUrl: '~/poster-url'`, with the function as its default export.
+`PraxiVideo` and `usePraxi` are auto-imported. A config cannot carry a function to the browser, so `posterUrl`, `pickSource` and `distance` are files here: `posterUrl: '~/poster-url'`, with the function as its default export.
 
 ### Vue
 
 ```ts
-import {createVideoLoops} from 'praxi/vue'
+import {createPraxi} from 'praxi/vue'
 
-createApp(App).use(createVideoLoops({maxPlaying: {coarse: 4}})).mount('#app')
+createApp(App).use(createPraxi({maxPlaying: {coarse: 4}})).mount('#app')
 ```
 
-Then import `VideoLoop` and `useVideoLoops` from `praxi/vue`, and use them as above.
+Then import `PraxiVideo` and `usePraxi` from `praxi/vue`, and use them as above.
 
 ### React and Next.js
 
 ```tsx
 // app/layout.tsx
-import {VideoLoopsProvider} from 'praxi/react'
+import {PraxiProvider} from 'praxi/react'
 
 export default function Layout({children}: {children: React.ReactNode}) {
   return (
     <html>
       <body>
-        <VideoLoopsProvider maxPlaying={{coarse: 4}}>{children}</VideoLoopsProvider>
+        <PraxiProvider maxPlaying={{coarse: 4}}>{children}</PraxiProvider>
       </body>
     </html>
   )
@@ -94,14 +94,14 @@ export default function Layout({children}: {children: React.ReactNode}) {
 
 ```tsx
 'use client'
-import {type Clip, useVideoLoops, VideoLoop} from 'praxi/react'
+import {type Clip, usePraxi, PraxiVideo} from 'praxi/react'
 
 export function Grid({clips}: {clips: Clip[]}) {
-  const {sound, setSound, focus} = useVideoLoops()
+  const {sound, setSound, focus} = usePraxi()
   return (
     <>
       {clips.map((clip) => (
-        <VideoLoop key={clip.id} clip={clip} className="tile" onClick={() => focus(clip.id)} />
+        <PraxiVideo key={clip.id} clip={clip} className="tile" onClick={() => focus(clip.id)} />
       ))}
       <button onClick={() => setSound(!sound)}>{sound ? 'Mute' : 'Unmute'}</button>
     </>
@@ -109,17 +109,17 @@ export function Grid({clips}: {clips: Clip[]}) {
 }
 ```
 
-`VideoLoop` alone also works in a server component. To pass `posterUrl`, a function, wrap the provider in a client component of your own.
+`PraxiVideo` alone also works in a server component. To pass a function, such as `posterUrl`, wrap the provider in a client component of your own.
 
 ### HTML
 
 ```html
 <script type="module" src="https://esm.sh/praxi/element"></script>
 
-<video-loop src-360="a-360.mp4" src-720="a-720.mp4" poster="a.webp" audio="a.m4a"></video-loop>
+<praxi-video src-360="a-360.mp4" src-720="a-720.mp4" poster="a.webp" audio="a.m4a"></praxi-video>
 ```
 
-`poster-2="…"` adds a still at 2 seconds, and `start-at="2"` starts there. Attributes are read when the element enters the page; to change its clip later, set `element.clip`. From a script, `getPlayer()` gives the player of the page: `getPlayer().focus(element.tile)`.
+`poster-2="…"` adds a still at 2 seconds, and `start-at="2"` starts there. `once` plays without looping, `paused` waits for `element.tile.play()`, and the element sends an `end` event. Attributes are read when the element enters the page; to change its clip later, set `element.clip`. From a script, `getPlayer()` gives the player of the page: `getPlayer().focus(element.tile)`.
 
 ### Sanity
 
@@ -137,18 +137,19 @@ For the fields of [sanity-plugin-praxi](https://github.com/brun-network/sanity-p
 
 | | Vue, Nuxt | React |
 | --- | --- | --- |
-| Props of `VideoLoop` | `clip`, `startAt`, `alt`, `as` | `clip`, `startAt`, `alt`, and those of a `div` |
-| `useVideoLoops()` | `player`, `state`, `sound`, `setSound`, `focus`, `preload` | `getPlayer`, `sound`, `setSound`, `focus`, `preload` |
-| The player's state | `state.value.ready` | `useVideoLoopsState((state) => state.ready)` |
+| Props of `PraxiVideo` | `clip`, `startAt`, `loop`, `paused`, `alt`, `as` | `clip`, `startAt`, `loop`, `paused`, `alt`, and those of a `div` |
+| When a video that does not loop ends | `@end` | `onEnd` |
+| `usePraxi()` | `player`, `state`, `sound`, `setSound`, `focus`, `tile`, `preload` | `getPlayer`, `sound`, `setSound`, `focus`, `tile`, `preload` |
+| The player's state | `state.value.ready` | `usePraxiState((state) => state.ready)` |
 
-`focus` takes the id of a clip, or `null`, and the options of [`player.focus`](#open-a-tile).
+`focus` takes the id of a clip, or `null`, and the options of [`player.focus`](#put-one-first). `tile` takes one too, and gives its [tile](#tile).
 
 ## Your files
 
 | Field | What to give |
 | --- | --- |
-| `sources` | The same video in several widths, **without sound**. The widest is kept for the focused tile. One source works too, without HD. |
-| `posters` | Stills taken from the video. A tile can start at any of their `time`s; put a key frame there. |
+| `sources` | The same video in several widths, **without sound**. The widest is kept for the [focused](#put-one-first) tile, unless your rules say otherwise. One source works too, without HD. |
+| `posters` | Stills taken from the video. Optional. A tile can start at any of their `time`s; put a key frame there. |
 | `audio` | The sound alone, **exactly as long as the video**. Optional. |
 
 ### Make them with one command
@@ -191,13 +192,15 @@ The package is optional: installing praxi never downloads it. It gets ffmpeg fro
 | `--base` | `/` and the name of `--out` | Put before every URL of `clips.json`: your CDN, for instance |
 | `--widths` | `360,540,720` | Widths of the video. A small source is never scaled up |
 | `--ratio` | no crop | Crops around the centre, such as `4:5` |
-| `--posters` | `0,2,4` | Seconds of the stills. Each gets a key frame |
-| `--fps` | `30` | Frames per second |
+| `--posters` | `0,2,4` | Seconds of the stills, or `none`. Each gets a key frame |
+| `--fps` | `30` | Frames per second, or `source` to keep those of the video |
+| `--keyframes` | `2` | Seconds between two key frames. Closer ones make seeks quicker and files heavier |
 | `--ffmpeg` | `system`, then `npm` | Which ffmpeg to use, see above |
 | `--no-audio` | | Leaves the sound out |
+| `--no-loudness` | | Keeps the loudness of the source |
 | `--jobs` | half the processors | Videos encoded at once |
 
-Sound is brought to one loudness. Metadata is removed, the position of the phone included. HDR is converted to standard colours when ffmpeg has the `zscale` filter, as the npm package does. Without WebP, stills are made by `cwebp` if you have it, or as JPEG.
+Sound is brought to one loudness, unless told not to. Metadata is removed, the position of the phone included. HDR is converted to standard colours when ffmpeg has the `zscale` filter, as the npm package does. Without WebP, stills are made by `cwebp` if you have it, or as JPEG.
 
 ### Serve them
 
@@ -205,14 +208,26 @@ Files are read with `fetch`, so another domain must send CORS headers. H.264 in 
 
 ## Guide
 
-### Open a tile
+### Play, pause, seek
+
+```ts
+const tile = player.add(clip, {element, loop: false, paused: true})
+
+playButton.onclick = () => (tile.paused ? tile.play() : tile.pause())
+slider.oninput = () => (tile.currentTime = slider.valueAsNumber)
+tile.on('end', showReplay)
+```
+
+`play` lets the video run whenever it is on screen and within the [limits](#createplayeroptions). Without a loop it stops on its last frame, `paused` is true again, and `play` starts it over. One that leaves the screen half way goes on from there when it returns. For a playlist, call `tile.load(nextClip)` on `end`.
+
+### Put one first
 
 ```ts
 player.focus(tile, {fade: 700, solo: true})
 player.focus(null, {fade: 400})
 ```
 
-The focused tile gets HD and the sound. `fade` is the length of your own animation: the sound crosses over it and HD waits for its end. `solo` pauses the other tiles once it is over.
+The focused tile gets the widest file and the sound, and plays whatever the limit. `hd: false` or `sound: false` leaves one out. `fade` is the length of your own animation: the sound crosses over it and HD waits for its end. `solo` pauses the other tiles once it is over.
 
 ### Turn the sound on
 
@@ -233,6 +248,35 @@ player.preload([previous, following], {hd: true}) // plus HD and sound, for the 
 ```
 
 Each call replaces the last one.
+
+### Change the rules
+
+```ts
+import {createPlayer, pickSource} from 'praxi'
+
+createPlayer({
+  // The smallest file while the connection is under 1 MB/s, the usual choice above.
+  pickSource: (clip, context) =>
+    pickSource(clip, {...context, saveData: context.saveData || (context.speed > 0 && context.speed < 1e6)}),
+  // From the top of the page down, rather than from the centre of the screen out.
+  distance: (box) => box.top,
+  // Load two screens ahead.
+  margin: '200%',
+})
+```
+
+`context` holds `width` (CSS pixels of the tile), `pixelRatio`, `saveData`, `speed` (bytes per second, measured on the videos already loaded) and `hd`. A file is picked when it is about to load, and kept while it plays.
+
+### Frame the picture
+
+```css
+.video {
+  --praxi-fit: contain;
+  --praxi-position: top;
+}
+```
+
+They are the `object-fit` and `object-position` of the stills and videos the player adds.
 
 ### Scroll fast
 
@@ -280,6 +324,9 @@ One per page. Safe to call on a server: it touches the page from the first `add`
 | `adaptive` | `true` | Lowers `maxPlaying` while the page drops frames |
 | `hd` | `true` | Keeps the widest source for the focused tile |
 | `reducedMotion` | `'respect'` | Stills only for visitors who ask for less motion. `'ignore'` plays anyway |
+| `pickSource` | the smallest that covers the tile, or the smallest of all under 2 Mb/s | `(clip, context) => source`. See [Change the rules](#change-the-rules) |
+| `distance` | to the centre of the screen | `(box) => number`: the lowest comes first |
+| `margin` | `'50%'` | How far around the screen tiles load ahead, as a CSS margin |
 | `posterUrl` | none | `(url, width) => url` |
 
 `fine` is a mouse, `coarse` a finger. A single number sets both.
@@ -288,8 +335,8 @@ One per page. Safe to call on a server: it touches the page from the first `add`
 
 | Member | |
 | --- | --- |
-| `add(clip, {element, startAt, width})` | Adds a tile |
-| `focus(tile \| null, {fade, solo})` | Gives HD and the sound to one tile |
+| `add(clip, {element, startAt, width, loop, paused})` | Adds a tile |
+| `focus(tile \| null, {fade, solo, hd, sound})` | Puts one tile first |
 | `preload(clips, {video, hd})` | Loads clips no tile shows yet |
 | `setSound(on)` | Resolves to whether the sound is on |
 | `moving` | True while the page moves too fast to watch |
@@ -303,7 +350,11 @@ One per page. Safe to call on a server: it touches the page from the first `add`
 
 | Member | |
 | --- | --- |
-| `clip`, `playing`, `frame` | What it shows now |
+| `clip`, `frame` | What it shows now |
+| `play()`, `pause()` | |
+| `playing`, `paused` | Whether it runs right now, and whether it was told to hold |
+| `currentTime`, `duration` | In seconds. Set `currentTime` to seek |
+| `on('end', listener)` | Called when a video that does not loop ends. Returns the function that stops it |
 | `place({visibility, distance, width})` | Only without an element |
 | `load(clip, {startAt})` | Shows another clip |
 | `remove()` | Frees the tile, and removes what the player added |

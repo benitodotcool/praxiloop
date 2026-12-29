@@ -16,6 +16,10 @@ One loop runs per animation frame. Each frame decides what plays. Every 120 ms, 
 
 Only `player.ts` knows all the others. A new rule about order or limits belongs in `plan.ts`, where Node can test it.
 
+## Defaults and rules
+
+A behaviour is a default, never a wall: what a page may want otherwise is an option. `pickSource` chooses the file, `distance` the order, `margin` how far ahead, the `max` options how much. The player keeps for itself only what a browser forces on it (one decoder per element, one gesture for autoplay) and what makes a switch invisible.
+
 ## Download order
 
 1. HD of the focused tile
@@ -34,7 +38,7 @@ A browser decodes a video only through a video element, and phones allow few of 
 
 ## The switch to HD
 
-A second video element plays the HD file, hidden. It seeks a little ahead of the tile, pauses on that frame, and waits. When the tile gets there, the copy plays, and shows once it has painted. On the way back, the HD frame stays up until the tile has seeked to it. A copy that is not in step after 8 s, or stalls twice, is given up for that clip.
+A second video element plays the HD file, hidden. It seeks a little ahead of the tile, pauses on that frame, and waits. A tile that is paused, or within 2 s of an end without loop, gets no copy: it could never be in step. When the tile gets there, the copy plays, and shows once it has painted. On the way back, the HD frame stays up until the tile has seeked to it. A copy that is not in step after 8 s, or stalls twice, is given up for that clip.
 
 ## Sound
 

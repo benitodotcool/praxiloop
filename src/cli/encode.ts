@@ -40,7 +40,8 @@ async function encodeVideo(
   const info = await probe(tools, source)
   const crop = cropOf(info, settings.ratio)
   const sizes = renditionsOf(crop, settings.widths)
-  const times = posterTimes(settings.posters, info.duration, settings.fps)
+  const fps = settings.fps ?? info.fps
+  const times = posterTimes(settings.posters, info.duration, fps)
   if (info.hdr && !tools.toneMap) warn('HDR, and this ffmpeg has no zscale filter: its colours may look flat')
 
   const sources: Clip['sources'] = []
@@ -60,7 +61,7 @@ async function encodeVideo(
   // Taken from a rendition, not from the source, so a still and the first frame of its video are the same.
   const still = sizes.at(-2) ?? widest
   const posters: NonNullable<Clip['posters']> = []
-  for (const time of posterTimes(times, encoded.duration, settings.fps)) {
+  for (const time of posterTimes(times, encoded.duration, fps)) {
     const name = `poster-${time}`
     const url = `${name}.${tools.still === 'jpg' ? 'jpg' : 'webp'}`
     const target = join(folder, tools.still === 'cwebp' ? `${name}.png` : url)
@@ -75,7 +76,7 @@ async function encodeVideo(
   let audio: string | null = null
   if (settings.audio && info.hasAudio && !(await isSilent(tools, source))) {
     audio = 'audio.m4a'
-    await ffmpeg(tools, audioArgs(source, join(folder, audio), encoded.duration))
+    await ffmpeg(tools, audioArgs(source, join(folder, audio), encoded.duration, settings.loudness))
   }
   return {id, sources, posters, audio, duration: encoded.duration, width: widest.width, height: widest.height}
 }

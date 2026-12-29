@@ -5,6 +5,13 @@ import type {Clip, Visibility} from './types.ts'
 export interface Slot {
   clip: Clip
   startAt: number
+  /** Where its next source starts: `startAt`, or where it was left. */
+  from: number
+  loop: boolean
+  /** Asked to hold. */
+  paused: boolean
+  /** Paused by its own end, not by the page. */
+  over: boolean
   element: HTMLElement | null
   width: number
   visibility: Visibility
@@ -21,8 +28,10 @@ export interface Slot {
   /** Changes with every source, so late events of an old one are ignored. */
   token: number
   since: number
-  /** Sent to its start time, which waits for the first play. */
+  /** Sent to `from`, which waits for the first play. */
   aimed: boolean
+  /** Its source has played: only then can it seek. */
+  ran: boolean
   painted: boolean
   playing: boolean
 }
@@ -44,7 +53,7 @@ export function createVideo() {
 
 /** What every browser asks of a video that plays without a tap. */
 export function silence(video: HTMLVideoElement) {
-  video.muted = video.defaultMuted = video.loop = video.playsInline = true
+  video.muted = video.defaultMuted = video.playsInline = true
   video.disableRemotePlayback = true
 }
 
@@ -88,7 +97,7 @@ export function whenPainted(
 }
 
 /** Attaches files to video elements, plays them, and recovers from failures and iOS freezes. */
-export function createDecoder(autoplay: Autoplay, changed: () => void) {
+export function createDecoder(autoplay: Autoplay, changed: () => void, ended: (slot: Slot) => void) {
   const stuck = new WeakMap<HTMLVideoElement, {since: number; time: number; seeking: boolean}>()
   const bound = new WeakMap<HTMLVideoElement, AbortController>()
 
@@ -98,13 +107,15 @@ export function createDecoder(autoplay: Autoplay, changed: () => void) {
     const {signal} = listeners
     bound.set(video, listeners)
     silence(video)
+    video.loop = slot.loop
     // iOS never finishes a seek asked before a video's first play: the start time waits until the video runs.
     video.addEventListener(
       'playing',
       () => {
+        slot.ran = true
         if (slot.aimed) return
         slot.aimed = true
-        if (slot.startAt < video.duration) video.currentTime = slot.startAt
+        if (slot.from < video.duration) video.currentTime = slot.from
       },
       {signal},
     )
@@ -116,6 +127,7 @@ export function createDecoder(autoplay: Autoplay, changed: () => void) {
     }
     for (const type of ['loadedmetadata', 'loadeddata']) video.addEventListener(type, settle, {signal})
     video.addEventListener('error', () => fail(slot), {signal})
+    video.addEventListener('ended', () => ended(slot), {signal})
   }
 
   function unbind(slot: Slot) {
@@ -132,7 +144,8 @@ export function createDecoder(autoplay: Autoplay, changed: () => void) {
     slot.since = performance.now()
     slot.playing = false
     reveal(slot, false)
-    slot.aimed = !(slot.startAt > 0)
+    slot.aimed = !(slot.from > 0)
+    slot.ran = false
     slot.phase = 'loading'
     slot.video.preload = 'auto'
     slot.video.src = src
@@ -145,6 +158,10 @@ export function createDecoder(autoplay: Autoplay, changed: () => void) {
 
   function detach(slot: Slot) {
     slot.token++
+    // A loop starts again on its still. A video that runs once picks up where it was.
+    if (slot.ran && slot.aimed)
+      slot.from = slot.loop || slot.video.ended ? slot.startAt : slot.video.currentTime
+    slot.ran = false
     slot.src = ''
     slot.playing = false
     reveal(slot, false)
@@ -198,9 +215,9 @@ export function createDecoder(autoplay: Autoplay, changed: () => void) {
     if (!last || last.seeking !== video.seeking || (!video.seeking && last.time !== video.currentTime))
       return void stuck.set(video, {since: now, time: video.currentTime, seeking: video.seeking})
     if (now - last.since < 1000) return
-    // Asked again, a pending seek lands; a clock stopped near the end loops by hand.
+    // Asked again, a pending seek lands; a clock stopped near the end is sent there by hand.
     const atEnd = !video.seeking && video.duration - video.currentTime < 1
-    video.currentTime = atEnd ? 0 : video.currentTime
+    video.currentTime = !atEnd ? video.currentTime : video.loop ? 0 : video.duration
     last.since = now
   }
 

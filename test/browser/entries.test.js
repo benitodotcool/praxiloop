@@ -62,8 +62,14 @@ async function behaves() {
   await page.evaluate(() => loops.focus('1'))
   await until(() => [...document.querySelectorAll('video')].some((video) => !video.paused && video.videoWidth === 320))
   assert.ok(server.requests.includes('320.webm?1'))
+  await page.evaluate(() => loops.hold(true))
+  await until(() => loops.playing() === 2 && loops.tile('0').paused)
+  await page.evaluate(() => loops.hold(false))
+  await until(() => loops.playing() === 3)
+  await page.evaluate(() => (loops.tile('2').currentTime = 3.5))
+  await until(() => window.ended === 1 && loops.tile('2').paused)
   await page.evaluate(() => loops.show([4, 2]))
-  await until(() => loops.playing() === 2)
+  await until(() => loops.playing() === 1)
   await until(() => document.querySelector('img').src.endsWith('/media/0.jpg?4'))
   assert.equal(await page.evaluate(() => document.querySelectorAll('.tile').length), 2)
   assert.deepEqual(errors, [], 'nothing is logged while the player runs')
@@ -75,14 +81,16 @@ test('Vue: server markup, focus by id, another clip in a tile, unmount', async (
   await open(`
     import {createSSRApp, h, ref, shallowRef} from 'vue'
     import {renderToString} from 'vue/server-renderer'
-    import {createVideoLoops, useVideoLoops, VideoLoop} from './dist/vue.js'
+    import {createPraxi, usePraxi, PraxiVideo} from './dist/vue.js'
     const clips = ref([0, 1, 2])
+    const paused = ref(false)
+    window.ended = 0
     let api
     const Page = {setup() {
-      api = useVideoLoops()
-      return () => clips.value.map((n, key) => h(VideoLoop, {key, clip: clipOf(n), class: 'tile', style}))
+      api = usePraxi()
+      return () => clips.value.map((n, key) => h(PraxiVideo, {key, clip: clipOf(n), class: 'tile', style, paused: n === 0 && paused.value, loop: n !== 2, onEnd: () => ended++}))
     }}
-    const make = () => createSSRApp(Page).use(createVideoLoops({adaptive: false}))
+    const make = () => createSSRApp(Page).use(createPraxi({adaptive: false}))
     const main = document.querySelector('main')
     renderToString(make()).then((html) => {
       main.innerHTML = html
@@ -92,6 +100,8 @@ test('Vue: server markup, focus by id, another clip in a tile, unmount', async (
       window.loops = {
         playing: () => api.state.value.playing,
         focus: api.focus,
+        tile: api.tile,
+        hold: (value) => (paused.value = value),
         show: (list) => (clips.value = list),
         unmount: () => app.unmount(),
       }
@@ -107,22 +117,27 @@ test('React, in Strict Mode: server markup, focus by id, another clip in a tile,
     import {createElement as h, StrictMode, useState} from 'react'
     import {hydrateRoot} from 'react-dom/client'
     import {renderToString} from 'react-dom/server.browser'
-    import {useVideoLoops, useVideoLoopsState, VideoLoop, VideoLoopsProvider} from './dist/react.js'
-    let api, show, count
+    import {usePraxi, usePraxiState, PraxiVideo, PraxiProvider} from './dist/react.js'
+    let api, show, count, hold
+    window.ended = 0
     function Page() {
       const [clips, set] = useState([0, 1, 2])
-      api = useVideoLoops()
+      api = usePraxi()
+      const [paused, setPaused] = useState(false)
       show = set
-      count = useVideoLoopsState((state) => state.playing)
-      return clips.map((n, key) => h(VideoLoop, {key, clip: clipOf(n), className: 'tile', style}))
+      hold = setPaused
+      count = usePraxiState((state) => state.playing)
+      return clips.map((n, key) => h(PraxiVideo, {key, clip: clipOf(n), className: 'tile', style, paused: n === 0 && paused, loop: n !== 2, onEnd: () => ended++}))
     }
-    const app = h(StrictMode, null, h(VideoLoopsProvider, {adaptive: false}, h(Page)))
+    const app = h(StrictMode, null, h(PraxiProvider, {adaptive: false}, h(Page)))
     const main = document.querySelector('main')
     window.markup = main.innerHTML = renderToString(app)
     const root = hydrateRoot(main, app)
     window.loops = {
       playing: () => count,
       focus: (id) => api.focus(id),
+      tile: (id) => api.tile(id),
+      hold: (value) => hold(value),
       show: (list) => show(list),
       unmount: () => root.unmount(),
     }
@@ -136,22 +151,32 @@ test('HTML: clips from attributes or a script, one player for the page', async (
     import {getPlayer} from './dist/element.js'
     window.player = getPlayer()
     document.querySelector('main').innerHTML =
-      '<video-loop style="width:100px;height:125px" src-64="/media/64.webm?a" src-320="/media/320.webm?a" ' +
-      'poster="/media/0.jpg?a" poster-2="/media/2.jpg?a" start-at="2"></video-loop><video-loop style="width:100px;height:125px"></video-loop>'
-    document.querySelector('video-loop:last-child').clip = clipOf('b')
+      '<praxi-video style="width:100px;height:125px" src-64="/media/64.webm?a" src-320="/media/320.webm?a" ' +
+      'poster="/media/0.jpg?a" poster-2="/media/2.jpg?a" start-at="2"></praxi-video><praxi-video style="width:100px;height:125px"></praxi-video>'
+    document.querySelector('praxi-video:last-child').clip = clipOf('b')
   `)
   await until(() => player.state.playing === 2)
   const [first, second] = await page.evaluate(() =>
-    [...document.querySelectorAll('video-loop')].map(({tile, style}) => ({clip: tile.clip, display: style.display})),
+    [...document.querySelectorAll('praxi-video')].map(({tile, style}) => ({clip: tile.clip, display: style.display})),
   )
   assert.deepEqual(first.clip.sources.map(({width}) => width), [64, 320])
   assert.deepEqual(first.clip.posters.map(({time}) => time), [0, 2])
   assert.equal(first.display, 'block')
   assert.equal(second.clip.id, 'b')
   assert.match(await page.evaluate(() => document.querySelector('img').src), /2\.jpg\?a/)
+  await page.evaluate(() => {
+    window.ended = 0
+    document.querySelector('main').insertAdjacentHTML('beforeend', '<praxi-video once paused style="width:100px;height:125px" src-64="/media/64.webm?c"></praxi-video>')
+    window.once = document.querySelector('[once]')
+    once.addEventListener('end', () => ended++)
+    once.tile.currentTime = 3
+  })
+  assert.ok(await page.evaluate(() => once.tile.paused))
+  await page.evaluate(() => once.tile.play())
+  await until(() => ended === 1)
   // Moved, then removed.
-  await page.evaluate(() => document.body.prepend(document.querySelector('video-loop')))
+  await page.evaluate(() => document.body.prepend(document.querySelector('praxi-video')))
   await until(() => player.state.playing === 2)
-  await page.evaluate(() => document.querySelectorAll('video-loop').forEach((element) => element.remove()))
+  await page.evaluate(() => document.querySelectorAll('praxi-video').forEach((element) => element.remove()))
   await until(() => player.state.playing === 0)
 })

@@ -13,9 +13,11 @@ Needs ffmpeg: the one of this computer, or the one of the npm package ffmpeg-ffp
   --base <url>         Put before every URL of clips.json         (default: /<out>)
   --widths <list>      Widths of the video, the widest for HD     (default: 360,540,720)
   --ratio <w:h>        Crops around the centre, such as 4:5       (default: no crop)
-  --posters <list>     Seconds of the stills                      (default: 0,2,4)
-  --fps <number>       Frames per second                          (default: 30)
+  --posters <list>     Seconds of the stills, or none             (default: 0,2,4)
+  --fps <number>       Frames per second, or source               (default: 30)
+  --keyframes <number> Seconds between two key frames             (default: 2)
   --no-audio           Leaves the sound out
+  --no-loudness        Keeps the loudness of the source
   --jobs <number>      Videos encoded at once                     (default: half the processors)
   --ffmpeg <which>     system: the one of this computer. npm: the one of the package
                                                                   (default: system, then npm)
@@ -78,6 +80,8 @@ export function readCommand(argv: string[]): Command | null {
         'ratio': {type: 'string'},
         'posters': {type: 'string', default: '0,2,4'},
         'fps': {type: 'string', default: '30'},
+        'keyframes': {type: 'string', default: '2'},
+        'no-loudness': {type: 'boolean', default: false},
         'no-audio': {type: 'boolean', default: false},
         'jobs': {type: 'string'},
         'ffmpeg': {type: 'string'},
@@ -102,9 +106,11 @@ export function readCommand(argv: string[]): Command | null {
     settings: {
       widths: numbers('widths', values.widths, (n) => isWhole(n) && n >= 16),
       ratio: values.ratio ? ratioOf(values.ratio) : null,
-      fps: number('fps', values.fps, (n) => n > 0 && n <= 120),
-      posters: numbers('posters', values.posters, (n) => n >= 0),
+      fps: values.fps === 'source' ? null : number('fps', values.fps, (n) => n > 0 && n <= 120),
+      posters: values.posters === 'none' ? [] : numbers('posters', values.posters, (n) => n >= 0),
+      keyframes: number('keyframes', values.keyframes, (n) => n > 0),
       audio: !values['no-audio'],
+      loudness: !values['no-loudness'],
     },
   }
 }
