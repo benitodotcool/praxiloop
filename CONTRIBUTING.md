@@ -49,6 +49,4 @@ Maintainers only. Versions follow [Semantic Versioning](https://semver.org). Whi
 2. `npm version patch|minor|major -m "chore(release): v%s"`.
 3. `git push --follow-tags`. The `Publish` workflow tests, publishes to npm and creates the GitHub release.
 
-### Before the second release
-
-The first version was published by hand, as npm only trusts a workflow for a package that already exists. Right before the second one, in the package's settings on npmjs.com, add a **Trusted Publisher**: GitHub Actions, organization `brun-network`, repository `praxi`, workflow `publish.yml`, and allow `npm publish` (only `npm stage publish` is by default). It expires if nothing is published within two days.
+npm accepts the workflow through the **Trusted Publisher** of the package's settings on npmjs.com: GitHub Actions, organization `brun-network`, repository `praxi`, workflow `publish.yml`, with `npm publish` allowed. No token is stored. Renaming the repository or the workflow file means updating it there first.
