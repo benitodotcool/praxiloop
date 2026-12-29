@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-29
+
+### Changed
+
+- Published from GitHub Actions, with npm provenance: anyone can check which commit a version was built from. The code is the same as in 0.1.0.
+
 ## [0.1.0] - 2026-12-29
 
 ### Added
