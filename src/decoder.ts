@@ -8,6 +8,11 @@ export interface Slot {
   /** Where its next source starts: `startAt`, or where it was left. */
   from: number
   loop: boolean
+  muted: boolean
+  /** Loads its video before it is played. */
+  preload: boolean
+  /** Plays on its own, not because someone asked. */
+  auto: boolean
   /** Asked to hold. */
   paused: boolean
   /** Paused by its own end, not by the page. */
@@ -158,9 +163,9 @@ export function createDecoder(autoplay: Autoplay, changed: () => void, ended: (s
 
   function detach(slot: Slot) {
     slot.token++
-    // A loop starts again on its still. A video that runs once picks up where it was.
+    // A loop on autoplay starts again on its still. A video someone watches picks up where it was.
     if (slot.ran && slot.aimed)
-      slot.from = slot.loop || slot.video.ended ? slot.startAt : slot.video.currentTime
+      slot.from = (slot.loop && slot.auto) || slot.video.ended ? slot.startAt : slot.video.currentTime
     slot.ran = false
     slot.src = ''
     slot.playing = false
@@ -173,6 +178,10 @@ export function createDecoder(autoplay: Autoplay, changed: () => void, ended: (s
     if (slot.phase === 'empty' || slot.phase === 'failed') return
     // A blob the browser refuses gets one more try straight from the network.
     if (slot.video.src.startsWith('blob:') && slot.file?.from) return start(slot, slot.file.from)
+    if (slot.file?.direct && slot.file.fallback && slot.file.from !== slot.file.fallback) {
+      slot.file.from = slot.file.src = slot.file.fallback
+      return start(slot, slot.file.src)
+    }
     slot.since = performance.now()
     slot.playing = false
     slot.phase = 'failed'

@@ -25,12 +25,16 @@ test('never scales a video up', () => {
     renditionsOf({width: 400, height: 500}, widths).map(({width}) => width),
     [360, 400],
   )
+  assert.equal(renditionsOf({width: 1000, height: 500}, [Infinity]).at(-1).width, 1000)
 })
 
 test('the bitrate follows the size', () => {
-  assert.equal(bitrateOf({width: 360, height: 450}), '600k')
-  assert.equal(bitrateOf({width: 720, height: 900}), '2400k')
-  assert.equal(bitrateOf({width: 64, height: 80}), '100k')
+  const rate = (width, height, options) => bitrateOf({width, height}, {quality: 27, maxSize: null, ...options}, 9)
+  assert.equal(rate(360, 450), '600k')
+  assert.equal(rate(720, 900), '2400k')
+  assert.equal(rate(64, 80), '100k')
+  assert.equal(rate(720, 900, {quality: 21}), '4800k', 'finer, so heavier')
+  assert.equal(rate(720, 900, {maxSize: 1e6}), '776k', '1 MB over 9 s')
 })
 
 test('stills past the end are left out', () => {
@@ -55,9 +59,13 @@ test('reads the command', () => {
   assert.equal(command.jobs, 3)
   assert.deepEqual(command.settings, {
     ...{widths: [200, 400], ratio: 0.8, fps: 30, posters: [0, 2, 4]},
-    ...{keyframes: 2, audio: false, loudness: true},
+    ...{quality: 27, maxSize: null, audioBitrate: 160, keyframes: 2, audio: false, loudness: true},
   })
   const own = read('encode a --fps source --posters none --keyframes 0.5 --no-loudness').settings
+  const heavy = read('encode a --widths 100,200,300,400,source --quality high --max-size 2.5 --audio-bitrate 96').settings
+  assert.deepEqual(heavy.widths, [100, 200, 300, 400, Infinity])
+  assert.deepEqual([heavy.quality, heavy.maxSize, heavy.audioBitrate], [23, 2.5e6, 96])
+  assert.equal(read('encode a --quality 18').settings.quality, 18)
   assert.deepEqual([own.fps, own.posters, own.keyframes, own.loudness], [null, [], 0.5, false])
   assert.equal(read('encode a --base https://cdn.test/v/').base, 'https://cdn.test/v')
   assert.equal(read('--help'), null)
@@ -72,6 +80,8 @@ test('refuses a command it cannot read', () => {
     'encode a --widths 360,,720',
     'encode a --fps 0',
     'encode a --keyframes 0',
+    'encode a --quality best',
+    'encode a --max-size 0',
     'encode a --size 3',
   ])
     assert.throws(() => read(line), UsageError, line)

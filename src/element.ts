@@ -21,13 +21,19 @@ function readClip(element: Element): Clip | null {
   const posters = numbered(element, 'poster-').map(({number, url}) => ({time: number, url}))
   const poster = element.getAttribute('poster')
   if (poster) posters.unshift({time: 0, url: poster})
-  return {id: element.id || sources[0]!.url, sources, posters, audio: element.getAttribute('audio')}
+  return {
+    id: element.id || sources[0]!.url,
+    sources,
+    posters,
+    audio: element.getAttribute('audio'),
+    duration: Number(element.getAttribute('duration')) || null,
+  }
 }
 
 // The class extends HTMLElement, which a server does not have.
 const Base = (globalThis.HTMLElement ?? class {}) as typeof HTMLElement
 
-/** `<praxi-video src-360="a-360.mp4" src-720="a-720.mp4" poster="a.webp" audio="a.m4a">`, with `once` or `paused` if needed. */
+/** `<praxi-video src-360="a-360.mp4" src-720="a-720.mp4" poster="a.webp" audio="a.m4a">`, and `autoplay`, `loop`, `muted`, `controls`. */
 export class PraxiVideoElement extends Base {
   #clip: Clip | null = null
   #tile: Tile | null = null
@@ -76,10 +82,15 @@ export class PraxiVideoElement extends Base {
     this.#tile = getPlayer().add(clip, {
       element: this,
       startAt: this.#startAt,
-      loop: !this.hasAttribute('once'),
-      paused: this.hasAttribute('paused'),
+      // Left out rather than false, so the defaults given to `getPlayer` stand.
+      autoplay: this.hasAttribute('autoplay') || undefined,
+      loop: this.hasAttribute('loop') || undefined,
+      muted: this.hasAttribute('muted') || undefined,
+      controls: this.hasAttribute('controls') || undefined,
+      preload: this.getAttribute('preload') === 'none' ? false : undefined,
     })
-    this.#tile.on('end', () => this.dispatchEvent(new Event('end')))
+    for (const type of ['play', 'pause', 'ended'] as const)
+      this.#tile.on(type, () => this.dispatchEvent(new Event(type)))
   }
 }
 

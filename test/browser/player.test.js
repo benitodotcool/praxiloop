@@ -36,7 +36,9 @@ async function open(options = {}) {
   await page.goto(server.origin)
   await page.evaluate(async () => {
     const {createPlayer} = await import('/dist/index.js')
-    window.createPlayer = createPlayer
+    // Most tests are about videos that play on their own. `standard` keeps the defaults.
+    window.standard = createPlayer
+    window.createPlayer = (options) => createPlayer({autoplay: true, loop: true, ...options})
     window.clipOf = (n) => ({
       id: String(n),
       sources: [64, 128, 320].map((width) => ({width, url: `/media/${width}.webm?${n}`})),
@@ -345,17 +347,19 @@ test('shows stills only when the visitor asks for less motion', async () => {
   await until(() => player.state.posters && player.state.ready && tile.frame?.type === 'poster')
   await wait(400)
   assert.ok(!server.requests.some((url) => url.includes('webm')))
+  await page.evaluate(() => tile.play())
+  await until(() => tile.playing)
 })
 
 test('waits for play, holds on pause, and seeks', async () => {
   await page.evaluate(() => {
     window.player = createPlayer({adaptive: false})
-    window.tile = player.add(clipOf(0), {element: box(), paused: true})
+    window.tile = player.add(clipOf(0), {element: box(), autoplay: false})
   })
   await until(() => player.state.ready && player.state.loading === 0)
   await wait(300)
   assert.deepEqual(await page.evaluate(() => [tile.playing, tile.paused, tile.frame.type]), [false, true, 'poster'])
-  await page.evaluate(() => ((tile.currentTime = 1.5), tile.play()))
+  await page.evaluate(() => ((tile.currentTime = 1.5), tile.play({focus: false})))
   await until(() => tile.playing && tile.frame.type === 'video')
   assert.ok((await page.evaluate(() => tile.currentTime)) >= 1.5, 'a seek asked before the first play is kept')
   await page.evaluate(() => tile.pause())
@@ -368,7 +372,7 @@ test('waits for play, holds on pause, and seeks', async () => {
   await until(() => tile.frame.ready && Math.abs(tile.currentTime - 0.5) < 0.05)
   assert.equal(Math.round(await page.evaluate(() => tile.duration)), 4)
   // Held in HD too.
-  await page.evaluate(() => (tile.play(), player.focus(tile)))
+  await page.evaluate(() => tile.play())
   await until(() => tile.frame.width === 320)
   await page.evaluate(() => tile.pause())
   await until(() => !tile.playing && player.state.playing === 0)
@@ -386,7 +390,7 @@ test('plays a video once, in HD or not, and again when asked', async () => {
       window.player = createPlayer({adaptive: false})
       window.tile = player.add(clipOf(0), {element: box(), loop: false})
       window.ends = 0
-      tile.on('end', () => ends++)
+      tile.on('ended', () => ends++)
       if (sharp) player.focus(tile)
     }, hd)
     if (hd) await until(() => tile.frame?.width === 320)
@@ -398,7 +402,7 @@ test('plays a video once, in HD or not, and again when asked', async () => {
     await page.mouse.click(400, 400)
     await wait(200)
     assert.ok((await page.evaluate(() => tile.currentTime)) > 3.8, 'a tap does not start it again')
-    await page.evaluate(() => tile.play())
+    await page.evaluate(() => tile.play({focus: false}))
     await until(() => tile.playing && tile.currentTime > 0.2 && tile.currentTime < 3)
     await page.evaluate(() => (tile.currentTime = 3.5))
     await until(() => ends === 2)
@@ -463,6 +467,68 @@ test('focuses a tile without HD', async () => {
   assert.ok(!server.requests.some((url) => url.startsWith('320')))
   await page.evaluate(() => player.focus(tile))
   await until(() => tile.frame.width === 320)
+})
+
+test('behaves as a standard player: a click plays with sound, once, one video at a time', async () => {
+  await page.evaluate(() => {
+    window.player = standard()
+    window.told = []
+    window.tiles = [0, 1].map((n) => player.add(clipOf(n), {element: box('width:240px'), controls: true}))
+    tiles.forEach((tile, n) => ['play', 'pause', 'ended'].forEach((type) => tile.on(type, () => told.push(type + n))))
+  })
+  await until(() => player.state.loading === 0 && player.state.ready)
+  await wait(300)
+  assert.deepEqual(await page.evaluate(() => [player.state.playing, player.state.sound, tiles[0].muted]), [0, false, false])
+  await page.getByRole('button', {name: 'Play'}).first().click()
+  await until(() => tiles[0].playing && player.state.sound && !tiles[0].muted)
+  await until(() => tiles[0].frame.width === 320)
+  await page.getByRole('button', {name: 'Mute', exact: true}).first().click()
+  assert.equal(await page.evaluate(() => tiles[0].muted), true)
+  await page.getByRole('button', {name: 'Unmute'}).first().click()
+  assert.equal(await page.evaluate(() => tiles[0].muted), false)
+  // The second takes over: a click on the picture plays it.
+  await page.mouse.click(300, 40)
+  await until(() => tiles[1].playing && tiles[0].paused && !tiles[0].playing)
+  await page.getByRole('slider').last().focus()
+  await page.keyboard.press('ArrowRight')
+  await until(() => tiles[1].paused)
+  assert.deepEqual(await page.evaluate(() => told), ['play0', 'pause0', 'play1', 'ended1'])
+  await page.evaluate(() => tiles[0].remove())
+  assert.equal(await page.evaluate(() => document.querySelector('main div').children.length), 0, 'the controls are gone too')
+})
+
+test('plays a long video from its URL, while it downloads', async () => {
+  await page.evaluate(() => {
+    window.player = createPlayer()
+    window.tile = player.add({...clipOf(0), duration: 31}, {element: box()})
+  })
+  await until(() => tile.playing && tile.frame.type === 'video')
+  const srcs = await page.evaluate(() => [...document.querySelectorAll('video')].map(({src}) => src))
+  assert.match(srcs[0], /^http.*128\.webm/)
+  assert.equal(await page.evaluate(() => player.state.bytes), 0, 'nothing is held in memory')
+  await page.evaluate(() => player.focus(tile))
+  await until(() => tile.frame.width === 320)
+})
+
+test('falls back to the widest source for a long video too', async () => {
+  server.missing.add('/media/128.webm?0')
+  await page.evaluate(() => {
+    window.player = createPlayer()
+    window.tile = player.add({...clipOf(0), duration: 31}, {element: box()})
+  })
+  await until(() => tile.playing && tile.frame?.width === 320)
+})
+
+test('loads the still only before play, without preload', async () => {
+  await page.evaluate(() => {
+    window.player = standard({preload: false})
+    window.tile = player.add(clipOf(0), {element: box()})
+  })
+  await until(() => player.state.posters)
+  await wait(400)
+  assert.ok(!server.requests.some((url) => url.includes('webm')))
+  await page.evaluate(() => tile.play())
+  await until(() => tile.playing)
 })
 
 test('uses the elements already in the box, and leaves the page as it was', async () => {

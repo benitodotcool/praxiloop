@@ -62,9 +62,9 @@ async function behaves() {
   await page.evaluate(() => loops.focus('1'))
   await until(() => [...document.querySelectorAll('video')].some((video) => !video.paused && video.videoWidth === 320))
   assert.ok(server.requests.includes('320.webm?1'))
-  await page.evaluate(() => loops.hold(true))
-  await until(() => loops.playing() === 2 && loops.tile('0').paused)
-  await page.evaluate(() => loops.hold(false))
+  await page.evaluate(() => loops.tile('0').pause())
+  await until(() => loops.playing() === 2)
+  await page.evaluate(() => loops.tile('0').play())
   await until(() => loops.playing() === 3)
   await page.evaluate(() => (loops.tile('2').currentTime = 3.5))
   await until(() => window.ended === 1 && loops.tile('2').paused)
@@ -83,14 +83,13 @@ test('Vue: server markup, focus by id, another clip in a tile, unmount', async (
     import {renderToString} from 'vue/server-renderer'
     import {createPraxi, usePraxi, PraxiVideo} from './dist/vue.js'
     const clips = ref([0, 1, 2])
-    const paused = ref(false)
     window.ended = 0
     let api
     const Page = {setup() {
       api = usePraxi()
-      return () => clips.value.map((n, key) => h(PraxiVideo, {key, clip: clipOf(n), class: 'tile', style, paused: n === 0 && paused.value, loop: n !== 2, onEnd: () => ended++}))
+      return () => clips.value.map((n, key) => h(PraxiVideo, {key, clip: clipOf(n), class: 'tile', style, loop: n === 2 ? false : undefined, onEnded: () => ended++}))
     }}
-    const make = () => createSSRApp(Page).use(createPraxi({adaptive: false}))
+    const make = () => createSSRApp(Page).use(createPraxi({adaptive: false, autoplay: true, loop: true}))
     const main = document.querySelector('main')
     renderToString(make()).then((html) => {
       main.innerHTML = html
@@ -101,7 +100,6 @@ test('Vue: server markup, focus by id, another clip in a tile, unmount', async (
         playing: () => api.state.value.playing,
         focus: api.focus,
         tile: api.tile,
-        hold: (value) => (paused.value = value),
         show: (list) => (clips.value = list),
         unmount: () => app.unmount(),
       }
@@ -118,18 +116,16 @@ test('React, in Strict Mode: server markup, focus by id, another clip in a tile,
     import {hydrateRoot} from 'react-dom/client'
     import {renderToString} from 'react-dom/server.browser'
     import {usePraxi, usePraxiState, PraxiVideo, PraxiProvider} from './dist/react.js'
-    let api, show, count, hold
+    let api, show, count
     window.ended = 0
     function Page() {
       const [clips, set] = useState([0, 1, 2])
       api = usePraxi()
-      const [paused, setPaused] = useState(false)
       show = set
-      hold = setPaused
       count = usePraxiState((state) => state.playing)
-      return clips.map((n, key) => h(PraxiVideo, {key, clip: clipOf(n), className: 'tile', style, paused: n === 0 && paused, loop: n !== 2, onEnd: () => ended++}))
+      return clips.map((n, key) => h(PraxiVideo, {key, clip: clipOf(n), className: 'tile', style, loop: n === 2 ? false : undefined, onEnded: () => ended++}))
     }
-    const app = h(StrictMode, null, h(PraxiProvider, {adaptive: false}, h(Page)))
+    const app = h(StrictMode, null, h(PraxiProvider, {adaptive: false, autoplay: true, loop: true}, h(Page)))
     const main = document.querySelector('main')
     window.markup = main.innerHTML = renderToString(app)
     const root = hydrateRoot(main, app)
@@ -137,7 +133,6 @@ test('React, in Strict Mode: server markup, focus by id, another clip in a tile,
       playing: () => count,
       focus: (id) => api.focus(id),
       tile: (id) => api.tile(id),
-      hold: (value) => hold(value),
       show: (list) => show(list),
       unmount: () => root.unmount(),
     }
@@ -149,7 +144,7 @@ test('React, in Strict Mode: server markup, focus by id, another clip in a tile,
 test('HTML: clips from attributes or a script, one player for the page', async () => {
   await open(`
     import {getPlayer} from './dist/element.js'
-    window.player = getPlayer()
+    window.player = getPlayer({autoplay: true, loop: true, adaptive: false})
     document.querySelector('main').innerHTML =
       '<praxi-video style="width:100px;height:125px" src-64="/media/64.webm?a" src-320="/media/320.webm?a" ' +
       'poster="/media/0.jpg?a" poster-2="/media/2.jpg?a" start-at="2"></praxi-video><praxi-video style="width:100px;height:125px"></praxi-video>'
@@ -164,19 +159,28 @@ test('HTML: clips from attributes or a script, one player for the page', async (
   assert.equal(first.display, 'block')
   assert.equal(second.clip.id, 'b')
   assert.match(await page.evaluate(() => document.querySelector('img').src), /2\.jpg\?a/)
-  await page.evaluate(() => {
-    window.ended = 0
-    document.querySelector('main').insertAdjacentHTML('beforeend', '<praxi-video once paused style="width:100px;height:125px" src-64="/media/64.webm?c"></praxi-video>')
-    window.once = document.querySelector('[once]')
-    once.addEventListener('end', () => ended++)
-    once.tile.currentTime = 3
-  })
-  assert.ok(await page.evaluate(() => once.tile.paused))
-  await page.evaluate(() => once.tile.play())
-  await until(() => ended === 1)
   // Moved, then removed.
   await page.evaluate(() => document.body.prepend(document.querySelector('praxi-video')))
   await until(() => player.state.playing === 2)
   await page.evaluate(() => document.querySelectorAll('praxi-video').forEach((element) => element.remove()))
   await until(() => player.state.playing === 0)
+})
+
+test('HTML: the attributes and events of a standard video', async () => {
+  await open(`
+    import './dist/element.js'
+    document.querySelector('main').innerHTML =
+      '<praxi-video controls style="width:100px;height:125px" src-64="/media/64.webm?c" poster="/media/0.jpg?c"></praxi-video>'
+    window.told = []
+    window.element = document.querySelector('praxi-video')
+    for (const type of ['play', 'pause', 'ended']) element.addEventListener(type, () => told.push(type))
+  `)
+  await until(() => element.querySelector('img')?.src)
+  assert.equal(await page.evaluate(() => element.tile.paused), true)
+  await page.getByRole('button', {name: 'Play'}).click()
+  await until(() => element.tile.playing)
+  await page.getByRole('button', {name: 'Pause'}).click()
+  await until(() => !element.tile.playing)
+  await page.evaluate(() => ((element.tile.currentTime = 3.5), element.tile.play()))
+  await until(() => told.join() === 'play,pause,play,ended')
 })

@@ -72,7 +72,7 @@ export function usePraxi(): Praxi {
   }
 }
 
-/** One video. Give it a size: it fills its box and brings no other style. */
+/** One video. It takes the playback attributes of the HTML `video`. Give it a size: it fills its box and brings no other style. */
 export const PraxiVideo = defineComponent({
   name: 'PraxiVideo',
   props: {
@@ -81,14 +81,17 @@ export const PraxiVideo = defineComponent({
     startAt: {type: Number, default: 0},
     /** Text for screen readers. Without it, the video is decorative. */
     alt: {type: String, default: ''},
-    /** False plays the video once. Read on mount. */
-    loop: {type: Boolean, default: true},
-    paused: {type: Boolean, default: false},
+    // Undefined, or Vue would turn a missing one into false and hide the default of the player. Read on mount.
+    autoplay: {type: Boolean, default: undefined},
+    loop: {type: Boolean, default: undefined},
+    muted: {type: Boolean, default: undefined},
+    controls: {type: Boolean, default: undefined},
+    preload: {type: Boolean, default: undefined},
     as: {type: String, default: 'div'},
   },
   emits: {
     /** A video that does not loop has ended. */
-    end: () => true,
+    ended: () => true,
   },
   setup(props, {slots, emit}) {
     const {player, tiles, posterUrl} = useContext()
@@ -101,19 +104,18 @@ export const PraxiVideo = defineComponent({
       tile = player.add(props.clip, {
         element: box.value,
         startAt: props.startAt,
+        autoplay: props.autoplay,
         loop: props.loop,
-        paused: props.paused,
+        muted: props.muted,
+        controls: props.controls,
+        preload: props.preload,
       })
-      tile.on('end', () => emit('end'))
+      tile.on('ended', () => emit('ended'))
       tiles.add(tile)
     })
     watch(
       () => [props.clip, props.startAt] as const,
       ([clip, startAt]) => tile?.load(clip, {startAt}),
-    )
-    watch(
-      () => props.paused,
-      (paused) => (paused ? tile?.pause() : tile?.play()),
     )
     onBeforeUnmount(() => {
       if (!tile) return

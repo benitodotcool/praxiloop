@@ -109,7 +109,7 @@ export function createHd(decoder: Decoder, ended: (slot: Slot) => void) {
     const video = createVideo()
     video.preload = 'auto'
     video.loop = slot.loop
-    const local = file.state === 'ready'
+    const local = file.state === 'ready' && !file.direct
     file.usedAt = performance.now()
     const current: Copy = {
       slot,

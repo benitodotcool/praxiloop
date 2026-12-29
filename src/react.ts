@@ -17,7 +17,7 @@ import type {HTMLAttributes, ReactNode} from 'react'
 import {createPlayer} from './player.ts'
 import {focusById, STILL_STYLE, stillUrl, tileById} from './shared.ts'
 import type {FocusById} from './shared.ts'
-import type {Clip, Player, PlayerOptions, PlayerState, PreloadOptions, Tile} from './types.ts'
+import type {Clip, Player, PlayerOptions, Playback, PlayerState, PreloadOptions, Tile} from './types.ts'
 
 interface Store {
   /** The player, made again after a destroy: Strict Mode unmounts and mounts every component once. */
@@ -97,29 +97,27 @@ export function usePraxi(): Praxi {
   return {...actions, sound}
 }
 
-export interface PraxiVideoProps extends HTMLAttributes<HTMLDivElement> {
+/** The playback options are read on mount. */
+export interface PraxiVideoProps extends Omit<HTMLAttributes<HTMLDivElement>, 'onEnded'>, Playback {
   clip: Clip
   /** Seconds the video starts from: one of the clip's poster times. */
   startAt?: number
   /** Text for screen readers. Without it, the video is decorative. */
   alt?: string
-  /** False plays the video once. Default: true. Read on mount. */
-  loop?: boolean
-  paused?: boolean
   /** A video that does not loop has ended. */
-  onEnd?: () => void
+  onEnded?: () => void
 }
 
-/** One video. Give it a size: it fills its box and brings no other style. */
+/** One video. It takes the playback options of the HTML `video`. Give it a size: it fills its box and brings no other style. */
 export const PraxiVideo = forwardRef<HTMLDivElement, PraxiVideoProps>(function PraxiVideo(
-  {clip, startAt = 0, alt = '', loop = true, paused = false, onEnd, children, ...rest},
+  {clip, startAt = 0, alt = '', autoplay, loop, muted, controls, preload, onEnded, children, ...rest},
   ref,
 ) {
   const store = useStore()
   const box = useRef<HTMLDivElement>(null)
   const tile = useRef<Tile | null>(null)
-  const shown = useRef({clip, startAt, loop, paused})
-  const end = useRef(onEnd)
+  const shown = useRef({clip, startAt, autoplay, loop, muted, controls, preload})
+  const ended = useRef(onEnded)
   // Read once: from then on, the player owns the src of the still.
   const [src] = useState(() => stillUrl(clip, startAt, store.posterUrl))
   useImperativeHandle(ref, () => box.current!, [])
@@ -130,20 +128,14 @@ export const PraxiVideo = forwardRef<HTMLDivElement, PraxiVideoProps>(function P
   }, [clip, startAt])
 
   useEffect(() => {
-    shown.current.paused = paused
-    if (paused) tile.current?.pause()
-    else tile.current?.play()
-  }, [paused])
-
-  useEffect(() => {
-    end.current = onEnd
-  }, [onEnd])
+    ended.current = onEnded
+  }, [onEnded])
 
   useEffect(() => {
     if (!box.current) return
     const {clip: first, ...options} = shown.current
     const added = store.player().add(first, {element: box.current, ...options})
-    added.on('end', () => end.current?.())
+    added.on('ended', () => ended.current?.())
     tile.current = added
     store.tiles.add(added)
     return () => {

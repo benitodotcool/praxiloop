@@ -76,7 +76,7 @@ async function encodeVideo(
   let audio: string | null = null
   if (settings.audio && info.hasAudio && !(await isSilent(tools, source))) {
     audio = 'audio.m4a'
-    await ffmpeg(tools, audioArgs(source, join(folder, audio), encoded.duration, settings.loudness))
+    await ffmpeg(tools, audioArgs(source, join(folder, audio), encoded.duration, settings))
   }
   return {id, sources, posters, audio, duration: encoded.duration, width: widest.width, height: widest.height}
 }

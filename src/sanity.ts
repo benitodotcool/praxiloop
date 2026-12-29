@@ -1,5 +1,5 @@
 /**
- * GROQ projection that turns a `praxiVideo` field of sanity-plugin-praxi into a `Clip`:
+ * GROQ projection that turns a `praxi.video` field of sanity-plugin-praxi into a `Clip`:
  * `*[_type == "series"][0]{"clips": medias[].video{${CLIP}}}`
  */
 export const CLIP = `

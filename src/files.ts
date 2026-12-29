@@ -12,6 +12,8 @@ export interface MediaFile extends Queued {
   from: string
   /** The blob URL of a loaded video. */
   src: string
+  /** Played from its URL while it downloads, never held in memory. */
+  direct: boolean
   image: HTMLImageElement | null
   /** Decoded off the main thread, for the tiles drawn on a canvas. */
   bitmap: ImageBitmap | null
@@ -40,6 +42,7 @@ export function createFiles(settled: () => void) {
         state: 'idle',
         rank: Infinity,
         src: '',
+        direct: false,
         image: null,
         bitmap: null,
         wantsBitmap: false,
@@ -121,6 +124,10 @@ export function createFiles(settled: () => void) {
   }
 
   async function load(file: MediaFile, priority: 'high' | 'low') {
+    if (file.direct) {
+      Object.assign(file, {state: 'ready', src: file.url, from: file.url, usedAt: performance.now()})
+      return settled()
+    }
     file.state = 'loading'
     active[file.kind]++
     const abort = (file.abort = new AbortController())
@@ -157,7 +164,7 @@ export function createFiles(settled: () => void) {
 
   function free(file: MediaFile) {
     file.abort?.abort()
-    if (file.src) URL.revokeObjectURL(file.src)
+    if (file.src && !file.direct) URL.revokeObjectURL(file.src)
     file.bitmap?.close()
     Object.assign(file, {state: 'idle', src: '', image: null, bitmap: null, size: 0})
   }

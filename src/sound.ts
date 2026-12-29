@@ -1,6 +1,8 @@
 import type {Slot} from './decoder.ts'
 
 const KEEP = 8
+/** Bytes of decoded sound kept: a minute weighs 23 MB. */
+const KEEP_BYTES = 100e6
 /** Farther apart than this, the sound starts again on the video's time. */
 const DRIFT_S = 0.08
 
@@ -62,6 +64,7 @@ export function createSound(voiceOf: (slot: Slot) => HTMLVideoElement, changed: 
   const tracks = new Map<string, Track>()
   let context: AudioContext | null = null
   let on = false
+  let volume = 1
   let current: Slot | null = null
   let movedAt = 0
   let moveFor = 0
@@ -131,11 +134,16 @@ export function createSound(voiceOf: (slot: Slot) => HTMLVideoElement, changed: 
     }
     track.usedAt = performance.now()
     // A decoded clip weighs megabytes: the oldest silent ones go.
-    if (tracks.size > KEEP) {
+    const weightOf = ({buffer}: Track) => (buffer ? buffer.length * buffer.numberOfChannels * 4 : 0)
+    let weight = 0
+    for (const other of tracks.values()) weight += weightOf(other)
+    if (tracks.size > KEEP || weight > KEEP_BYTES) {
       const idle = [...tracks]
-        .filter(([key, other]) => !other.playing && key !== url)
+        .filter(([key, other]) => !other.playing && key !== url && !ahead.includes(key))
         .sort((a, b) => a[1].usedAt - b[1].usedAt)
-      for (const [key, other] of idle.slice(0, tracks.size - KEEP)) {
+      for (const [key, other] of idle) {
+        if (tracks.size <= KEEP && weight <= KEEP_BYTES) break
+        weight -= weightOf(other)
         other.gain.disconnect()
         tracks.delete(key)
       }
@@ -168,7 +176,8 @@ export function createSound(voiceOf: (slot: Slot) => HTMLVideoElement, changed: 
       }
     }
     const heard = new Set<Track>()
-    for (const [url, {slot, gain}] of gains) {
+    for (const [url, {slot, gain: share}] of gains) {
+      const gain = share * volume
       const track = trackOf(ctx, url)
       heard.add(track)
       // Eased over 30 ms, as a step clicks. Without a source it is set outright: WebKit runs no automation then.
@@ -325,6 +334,12 @@ export function createSound(voiceOf: (slot: Slot) => HTMLVideoElement, changed: 
   return {
     get on() {
       return on
+    },
+    get volume() {
+      return volume
+    },
+    set volume(value) {
+      volume = Math.min(Math.max(value, 0), 1)
     },
     crossfade,
     fadingOut,

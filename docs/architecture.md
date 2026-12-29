@@ -12,6 +12,7 @@ One loop runs per animation frame. Each frame decides what plays. Every 120 ms, 
 | `decoder.ts` | One video element: source, start time, first frame, recovery |
 | `hd.ts` | The switch to HD and back |
 | `sound.ts` | Web Audio on the clock of the video |
+| `controls.ts` | The controls, on the public API of a tile only: a page can write its own the same way |
 | `governor.ts` | The play cap that follows dropped frames |
 
 Only `player.ts` knows all the others. A new rule about order or limits belongs in `plan.ts`, where Node can test it.
@@ -32,9 +33,15 @@ A behaviour is a default, never a wall: what a page may want otherwise is an opt
 
 No video starts before the stills on screen are in. Videos go two at a time, or one on a phone: on a thin connection the first plays twice as soon as when two share it. A download nobody needs any more is aborted when another waits. A download silent for 15 s is tried again, later each time, never given up.
 
+A video longer than `wholeUpTo` skips this queue: its element reads the URL, and the browser downloads as it plays. It costs no memory, but may wait after a seek, and says nothing of the speed of the link.
+
 ## Decoders
 
 A browser decodes a video only through a video element, and phones allow few of them. A tile keeps its decoder when it leaves the screen, so coming back is instant, until another tile needs the room. A tile coming in never takes one from another tile coming in: they would swap forever.
+
+## First, and heard
+
+`play` and `focus` put a tile first: it gets HD and always plays. One tile is heard at a time. They are two things: a muted video that starts must not cut the sound of another.
 
 ## The switch to HD
 
