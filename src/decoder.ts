@@ -69,6 +69,9 @@ export const release = (video: HTMLVideoElement) => {
   video.load()
 }
 
+/** At its end, a video is paused a moment before it says so: playing it then would start it over. */
+export const atItsEnd = (video: HTMLVideoElement) => video.ended && !video.seeking
+
 /** Calls `done` once `video` has presented frames of its real size (WebKit can show one at 300x150 first). */
 export function whenPainted(
   video: HTMLVideoElement,
@@ -237,7 +240,7 @@ export function createDecoder(autoplay: Autoplay, changed: () => void, ended: (s
     if (slot.phase === 'failed' && now - slot.since > 3000) detach(slot)
     if (slot.src) unstick(slot.video, now)
     // The browser paused it on its own (an interruption): it plays again on the next frame.
-    if (slot.playing && slot.video.paused && !autoplay.blocked) slot.playing = false
+    if (slot.playing && slot.video.paused && !atItsEnd(slot.video) && !autoplay.blocked) slot.playing = false
   }
 
   return {bind, unbind, attach, detach, play, unstick, watch}
