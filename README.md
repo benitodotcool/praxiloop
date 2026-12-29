@@ -155,7 +155,7 @@ For the `praxi.video` fields of [sanity-plugin-praxi](https://github.com/brun-ne
 
 | Field | What to give |
 | --- | --- |
-| `sources` | The same video in as many widths as you want, **without sound**. The widest is kept for the video being watched. One works too, without HD. |
+| `sources` | The same video in as many widths as you want, **without sound**. The widest is kept for the video being watched. One works too, without HD. None (`[]`) for a photo: the tile shows its poster, next to the videos. |
 | `posters` | Stills taken from the video. Optional. A tile can start at any of their `time`s; put a key frame there. |
 | `audio` | The sound alone, **exactly as long as the video**. Optional. |
 | `duration` | In seconds. Over 30 s ([your choice](#createplayeroptions)), the video plays while it downloads. Shorter, it is loaded whole and kept, so it never waits again. |

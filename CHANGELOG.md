@@ -9,6 +9,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - `createPlayer`: the source that fits, download order, play and decoder caps, memory budget, HD on the focused tile, synced sound, for DOM elements or for a canvas.
 - A standard player: play, pause, seek, sound, volume, `autoplay`, `loop`, `muted`, `preload`, and controls that can be restyled, translated or replaced.
 - Long videos play while they download.
+- Photos next to videos: a clip without `sources` shows its poster.
 - `pickSource`, `distance` and `margin`: the rules of the player, replaced by those of the page.
 - `praxi/vue`, `praxi/nuxt`, `praxi/react` and `praxi/element`: the player as components, with the still in the server markup.
 - `praxi/sanity`: the GROQ projection of the fields of `sanity-plugin-praxi`, and stills resized by Sanity's CDN.

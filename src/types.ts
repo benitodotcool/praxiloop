@@ -1,7 +1,7 @@
 /** One video and the files it can be delivered in. */
 export interface Clip {
   id: string
-  /** Silent renditions of the same video, in any number of widths. */
+  /** Silent renditions of the same video, in any number of widths. None for a still image: the tile shows its poster. */
   sources: {width: number; url: string}[]
   /** Stills of the video. A tile can start on any of these times (seconds). */
   posters?: {time: number; url: string}[]
