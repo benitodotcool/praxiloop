@@ -19,11 +19,11 @@ A streaming service cuts a video into hundreds of segments of a few seconds, and
 ## Quick start
 
 ```sh
-npm install praxi
+npm install @brun-network/praxi
 ```
 
 ```ts
-import {createPlayer} from 'praxi'
+import {createPlayer} from '@brun-network/praxi'
 
 const player = createPlayer()
 
@@ -56,7 +56,7 @@ Same player, same options, with the names of the HTML `video`: `autoplay`, `loop
 ```ts
 // nuxt.config.ts
 export default defineNuxtConfig({
-  modules: ['praxi/nuxt'],
+  modules: ['@brun-network/praxi/nuxt'],
   praxi: {controls: true},
 })
 ```
@@ -80,18 +80,18 @@ What the config sets is the default of every video, and each can say otherwise.
 ### Vue
 
 ```ts
-import {createPraxi} from 'praxi/vue'
+import {createPraxi} from '@brun-network/praxi/vue'
 
 createApp(App).use(createPraxi({controls: true})).mount('#app')
 ```
 
-Then import `PraxiVideo` and `usePraxi` from `praxi/vue`, and use them as above.
+Then import `PraxiVideo` and `usePraxi` from `@brun-network/praxi/vue`, and use them as above.
 
 ### React and Next.js
 
 ```tsx
 // app/layout.tsx
-import {PraxiProvider} from 'praxi/react'
+import {PraxiProvider} from '@brun-network/praxi/react'
 
 export default function Layout({children}: {children: React.ReactNode}) {
   return (
@@ -106,7 +106,7 @@ export default function Layout({children}: {children: React.ReactNode}) {
 
 ```tsx
 'use client'
-import {type Clip, usePraxi, PraxiVideo} from 'praxi/react'
+import {type Clip, usePraxi, PraxiVideo} from '@brun-network/praxi/react'
 
 export function Film({film, background}: {film: Clip; background: Clip}) {
   const {tile} = usePraxi()
@@ -125,7 +125,7 @@ export function Film({film, background}: {film: Clip; background: Clip}) {
 ### HTML
 
 ```html
-<script type="module" src="https://esm.sh/praxi/element"></script>
+<script type="module" src="https://esm.sh/@brun-network/praxi/element"></script>
 
 <praxi-video controls src-360="a-360.mp4" src-720="a-720.mp4" poster="a.webp" audio="a.m4a" duration="24"></praxi-video>
 ```
@@ -135,7 +135,7 @@ export function Film({film, background}: {film: Clip; background: Clip}) {
 ### Sanity
 
 ```ts
-import {CLIP, sanityPoster} from 'praxi/sanity'
+import {CLIP, sanityPoster} from '@brun-network/praxi/sanity'
 
 const QUERY = defineQuery(`*[_type == 'series'][0]{'clips': medias[].video{${CLIP}}}`)
 
@@ -167,7 +167,7 @@ For the `praxi.video` fields of [sanity-plugin-praxi](https://github.com/brun-ne
 ### Make them with one command
 
 ```sh
-npx praxi encode ./videos --out public/clips --ratio 4:5
+npx @brun-network/praxi encode ./videos --out public/clips --ratio 4:5
 ```
 
 For each video of the folder, it writes silent MP4s, three unless you ask otherwise, the stills and the sound, then lists them all in `public/clips/clips.json`, ready for `player.add`.
@@ -284,7 +284,7 @@ Each call replaces the last one.
 ### Change the rules
 
 ```ts
-import {createPlayer, pickSource} from 'praxi'
+import {createPlayer, pickSource} from '@brun-network/praxi'
 
 createPlayer({
   // The smallest file while the connection is under 1 MB/s, the usual choice above.

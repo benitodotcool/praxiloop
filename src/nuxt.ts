@@ -13,7 +13,7 @@ export interface ModuleOptions
 const praxi: NuxtModule<ModuleOptions> = defineNuxtModule<ModuleOptions>({
   meta: {name: 'praxi', configKey: 'praxi', compatibility: {nuxt: '>=3.13.0'}},
   async setup({posterUrl, pickSource, distance, ...options}, nuxt) {
-    nuxt.options.build.transpile.push('praxi')
+    nuxt.options.build.transpile.push('@brun-network/praxi')
     const given = {posterUrl, pickSource, distance}
     const imports: string[] = []
     const names: string[] = []
@@ -28,7 +28,7 @@ const praxi: NuxtModule<ModuleOptions> = defineNuxtModule<ModuleOptions>({
       getContents: () =>
         [
           `import {defineNuxtPlugin} from '#imports'`,
-          `import {createPraxi} from 'praxi/vue'`,
+          `import {createPraxi} from '@brun-network/praxi/vue'`,
           ...imports,
           `const options = ${JSON.stringify(options)}`,
           `export default defineNuxtPlugin((nuxt) => {`,
@@ -36,8 +36,8 @@ const praxi: NuxtModule<ModuleOptions> = defineNuxtModule<ModuleOptions>({
           `})`,
         ].join('\n'),
     })
-    addComponent({name: 'PraxiVideo', export: 'PraxiVideo', filePath: 'praxi/vue'})
-    addImports({name: 'usePraxi', from: 'praxi/vue'})
+    addComponent({name: 'PraxiVideo', export: 'PraxiVideo', filePath: '@brun-network/praxi/vue'})
+    addImports({name: 'usePraxi', from: '@brun-network/praxi/vue'})
   },
 })
 

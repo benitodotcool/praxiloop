@@ -1,5 +1,5 @@
 {
-  "name": "praxi",
+  "name": "@brun-network/praxi",
   "version": "0.0.0",
   "description": "Video on your site, without streaming. Split a video into light files, and play the right one with a standard player.",
   "keywords": [
@@ -111,5 +111,8 @@
   },
   "engines": {
     "node": ">=20"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

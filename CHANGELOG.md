@@ -11,6 +11,6 @@ All notable changes to this project are documented here. The format follows [Kee
 - Long videos play while they download.
 - Photos next to videos: a clip without `sources` shows its poster.
 - `pickSource`, `distance` and `margin`: the rules of the player, replaced by those of the page.
-- `praxi/vue`, `praxi/nuxt`, `praxi/react` and `praxi/element`: the player as components, with the still in the server markup.
-- `praxi/sanity`: the GROQ projection of the fields of `sanity-plugin-praxi`, and stills resized by Sanity's CDN.
+- `@brun-network/praxi/vue`, `@brun-network/praxi/nuxt`, `@brun-network/praxi/react` and `@brun-network/praxi/element`: the player as components, with the still in the server markup.
+- `@brun-network/praxi/sanity`: the GROQ projection of the fields of `sanity-plugin-praxi`, and stills resized by Sanity's CDN.
 - `praxi encode`: makes the MP4s, stills and sound of a folder of videos and lists them in a `clips.json`. It runs the ffmpeg of the computer, or the one of the npm package `ffmpeg-ffprobe-static` (`--ffmpeg system` or `npm`). Any number of widths, a quality and a maximum size.
