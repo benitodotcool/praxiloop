@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-30
+
+### Internal
+
+Nothing changes for users.
+
+- ci: remove the signature of Claude from pull requests
+
 ## [0.1.2] - 2026-12-30
 
 ### Internal
@@ -33,5 +41,6 @@ Nothing changes for users.
 - `@brun-network/praxi/sanity`: the GROQ projection of the fields of `@brun-network/sanity-plugin-praxi`, and stills resized by Sanity's CDN.
 - `praxi encode`: makes the MP4s, stills and sound of a folder of videos and lists them in a `clips.json`. It runs the ffmpeg of the computer, or the one of the npm package `ffmpeg-ffprobe-static` (`--ffmpeg system` or `npm`). Any number of widths, a quality and a maximum size.
 
-[Unreleased]: https://github.com/brun-network/praxi/compare/v0.1.2...HEAD
+[Unreleased]: https://github.com/brun-network/praxi/compare/v0.1.3...HEAD
+[0.1.3]: https://github.com/brun-network/praxi/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/brun-network/praxi/compare/v0.1.1...v0.1.2
