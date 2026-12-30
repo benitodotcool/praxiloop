@@ -37,7 +37,7 @@ A branch is named like a commit: `type/short-summary`, lowercase with hyphens, w
 
 ## Merging
 
-Every change goes through a pull request, and is merged once CI is green. No review is required: what must not break has a test.
+Every change goes through a pull request, and is merged once CI is green. No review is required: what must not break has a test. Only the owner can merge into `main`, and nobody can force-push or delete it.
 
 A merged branch is deleted at once, on GitHub and locally. Only the branches of work in progress stay.
 
