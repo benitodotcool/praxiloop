@@ -1,6 +1,6 @@
 {
   "name": "@brun-network/praxi",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Video on your site, without streaming. Split a video into light files, and play the right one with a standard player.",
   "keywords": [
     "video",
@@ -70,7 +70,8 @@
     "test": "node --test \"test/*.test.js\" \"test/cli/*.test.js\"",
     "test:browser": "npm run build && node --test --test-concurrency=1 \"test/browser/*.test.js\"",
     "check": "tsc --noEmit && npm test && npm run test:browser && publint --strict && attw --pack --profile esm-only",
-    "prepare": "npm run build"
+    "prepare": "npm run build",
+    "release": "node scripts/release.js"
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "^0.18.5",
